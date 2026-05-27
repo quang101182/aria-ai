@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>ProjetEduc — Carte du monde 3D</title>
+  <style>
+    body, html {
+      width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden;
+      font-family: 'Comic Sans MS', 'Quicksand', 'Baloo', system-ui, sans-serif;
+      color: #fff;
+      background: radial-gradient(ellipse at top, #b1e5ff 0%, #5fa8d5 40%, #2e4f80 100%);
+    }
+    .star {
+      position: absolute; border-radius: 50%; background: rgba(255,255,255,0.7);
+      animation: twinkle 3s ease-in-out infinite; pointer-events: none;
+    }
+    @keyframes twinkle {
+      0%, 100% { opacity: 0.3; transform: scale(0.8); }
+      50%      { opacity: 1; transform: scale(1.2); }
+    }
+    /* v0.7.0 — Title déplacé bas-gauche pour libérer le top-center (bouton "Retour avatar"
+       du scene_manager.js occupe top:16px center). */
+    #scene-header {
+      position: absolute; bottom: 110px; left: 24px;
+      text-align: left; pointer-events: none; z-index: 5;
+    }
+    .title-pop {
+      font-size: 32px; font-weight: 800; color: #fff;
+      text-shadow: 0 4px 0 rgba(0,0,0,0.18), 0 0 30px rgba(255,255,255,0.45);
+      animation: title-bounce 2s ease-in-out infinite; margin: 0;
+    }
+    @keyframes title-bounce {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(-6px); }
+    }
+    .subtitle {
+      color: rgba(255,255,255,0.85);
+      font-size: 14px; margin-top: 4px; font-weight: 600;
+      max-width: 280px;
+    }
+
+    /* Canvas Three.js — pleine page, centré */
+    #earth-canvas {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #earth-canvas:active { cursor: grabbing; }
+
+    /* CSS2DRenderer container — overlay des labels HTML projetés depuis 3D */
+    #labels-root {
+      position: absolute; inset: 0;
+      pointer-events: none; z-index: 3;
+    }
+    .marker {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: white;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 14px; font-weight: 700;
+      color: #2d2d4a;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.2s, background 0.2s, opacity 0.3s;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .marker:hover {
+      background: #ffd84a;
+      transform: translate(-50%, -50%) scale(1.12);
+    }
+    /* Marqueur caché quand le continent est sur la face arrière de la sphère */
+    .marker.behind {
+      opacity: 0.15;
+      pointer-events: none;
+    }
+
+    /* v0.6.8 — Layer picker (couches pédagogiques) — déplacé EN BAS pour libérer la zone
+       du bouton "Retour avatar" qui occupe top-center. Plus ergonomique aussi (tactile bas). */
+    #layer-picker {
+      position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%);
+      z-index: 7; display: flex; gap: 6px;
+      background: rgba(10,10,20,0.65); backdrop-filter: blur(10px);
+      padding: 4px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.15);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    .layer-btn {
+      background: transparent; color: #fff; border: 0;
+      padding: 8px 14px; border-radius: 999px;
+      cursor: pointer; font-size: 13px; font-weight: 700;
+      transition: all 0.2s;
+    }
+    .layer-btn:hover { background: rgba(255,255,255,0.18); }
+    .layer-btn.active { background: #fff; color: #2d2d4a; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+    @media (max-width: 700px) {
+      .layer-btn { padding: 6px 10px; font-size: 11px; }
+    }
+    /* Style légèrement différent par type de marker */
+    .marker-country { background: linear-gradient(135deg, #fff, #ffe7c2); }
+    .marker-ocean { background: linear-gradient(135deg, #cdeefe, #fff); color: #1b4d6d; }
+    .marker-landmark { background: linear-gradient(135deg, #fff5d3, #ffd84a); }
+
+    /* v0.7.1 — Contrôles globe déplacés top-right → bottom-LEFT pour éviter le chevauchement
+       avec settings-toggle ⚙ + mini-volume 🔊 du parent (incident screenshot author 14/05 :
+       4 boutons empilés au même endroit ⚙🔊⏸↺). */
+    .globe-controls {
+      position: absolute; bottom: 16px; left: 16px; z-index: 6;
+      display: flex; gap: 8px;
+    }
+    .globe-ctrl {
+      background: rgba(255,255,255,0.85); color: #2d2d4a;
+      border: 0; width: 38px; height: 38px; border-radius: 50%;
+      cursor: pointer; font-size: 16px; font-weight: 700;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+      transition: all 0.2s;
+    }
+    .globe-ctrl:hover { background: #ffd84a; transform: scale(1.08); }
+    .globe-ctrl:active { transform: scale(0.95); }
+
+    .footer-tip {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.85);
+      padding: 7px 18px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; color: #2d2d4a;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+      pointer-events: none; z-index: 5;
+    }
+
+    .info-modal {
+      position: absolute; inset: 0; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.5); backdrop-filter: blur(6px);
+      z-index: 30;
+    }
+    .info-modal.open { display: flex; }
+    .info-card {
+      background: white; border-radius: 22px; padding: 28px;
+      max-width: 380px; color: #2d2d4a; text-align: center;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+      animation: pop-in 0.35s cubic-bezier(.34,1.6,.64,1) forwards;
+    }
+    @keyframes pop-in {
+      0% { transform: scale(0.5); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .info-emoji { font-size: 64px; line-height: 1; margin-bottom: 12px; }
+    .info-title { font-size: 26px; font-weight: 800; margin: 0 0 8px; }
+    .info-desc { color: #555; font-size: 14px; line-height: 1.5; margin: 0 0 18px; }
+    .info-close {
+      background: #87ceeb; color: white; border: 0;
+      padding: 10px 22px; border-radius: 999px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 4px 12px rgba(135,206,235,0.4);
+    }
+    .info-close:hover { background: #5fb8de; }
+  </style>
+
+  <script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js/+esm",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+  }}
+  </script>
+</head>
+<body>
+  <div id="scene-header">
+    <div class="title-pop">🌍 La Terre</div>
+    <div class="subtitle">Touche un continent pour le découvrir !</div>
+  </div>
+
+  <canvas id="earth-canvas"></canvas>
+  <div id="labels-root"></div>
+
+  <div class="globe-controls">
+    <button class="globe-ctrl" id="btn-pause" title="Pause / Reprendre la rotation">⏸</button>
+    <button class="globe-ctrl" id="btn-reset" title="Recentrer">↺</button>
+  </div>
+
+  <!-- v0.6.7 — Sélecteur de couche pédagogique (continents / pays / mers / repères) -->
+  <div id="layer-picker">
+    <button class="layer-btn active" data-layer="continents">🌍 Continents</button>
+    <button class="layer-btn" data-layer="countries">🏁 Pays</button>
+    <button class="layer-btn" data-layer="oceans">🌊 Mers</button>
+    <button class="layer-btn" data-layer="landmarks">⛰️ Repères</button>
+  </div>
+
+  <div class="footer-tip">🌍 Glisse pour faire tourner la Terre · touche un continent</div>
+
+  <div class="info-modal" id="info-modal">
+    <div class="info-card">
+      <div class="info-emoji" id="info-emoji">🌍</div>
+      <h2 class="info-title" id="info-title">Continent</h2>
+      <p class="info-desc" id="info-desc">…</p>
+      <button class="info-close" id="info-close">Génial !</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ───────────────── DATA continents ─────────────────
+    const CONTINENTS = {
+      europe:   { emoji: '🏰', title: 'Europe',     lat:  50, lon:  15,
+                  desc: "Un petit continent avec plein de pays différents ! La tour Eiffel est en France." },
+      asia:     { emoji: '🐼', title: 'Asie',       lat:  40, lon:  95,
+                  desc: "Le plus grand continent ! On y trouve la Chine, le Japon, l'Inde, les pandas." },
+      africa:   { emoji: '🦒', title: 'Afrique',    lat:   3, lon:  18,
+                  desc: "Le continent des grands animaux : girafes, lions, éléphants ! Et le Sahara." },
+      n_america:{ emoji: '🗽', title: 'Amérique du Nord', lat: 45, lon: -100,
+                  desc: "Du Canada glacé au Mexique chaud. La statue de la Liberté est à New York." },
+      s_america:{ emoji: '🦜', title: 'Amérique du Sud', lat: -15, lon: -60,
+                  desc: "La forêt amazonienne, les Andes, le Carnaval de Rio !" },
+      oceania:  { emoji: '🐨', title: 'Océanie',    lat: -25, lon: 135,
+                  desc: "L'Australie et plein d'îles. Kangourous, koalas, Grande Barrière de Corail !" },
+      antarctica:{emoji: '🐧', title: 'Antarctique',lat: -85, lon:   0,
+                  desc: "Le continent le plus froid ! Manchots, glaciers, océan glacé." },
+    };
+
+    // ───────────────── DATA pays (30+ principaux, v0.6.7) ─────────────────
+    const COUNTRIES = {
+      // Europe
+      fr: { flag: '🇫🇷', name: 'France',       capital: 'Paris',       lat: 47, lon:   2, continent: 'europe',    fact: "La tour Eiffel mesure 330m." },
+      uk: { flag: '🇬🇧', name: 'Royaume-Uni',  capital: 'Londres',     lat: 54, lon:  -2, continent: 'europe',    fact: "Big Ben sonne toutes les heures." },
+      de: { flag: '🇩🇪', name: 'Allemagne',    capital: 'Berlin',      lat: 51, lon:  10, continent: 'europe',    fact: "Le pays des saucisses et des bretzels !" },
+      it: { flag: '🇮🇹', name: 'Italie',       capital: 'Rome',        lat: 42, lon:  12, continent: 'europe',    fact: "La pizza et la pasta viennent d'ici." },
+      es: { flag: '🇪🇸', name: 'Espagne',      capital: 'Madrid',      lat: 40, lon:  -4, continent: 'europe',    fact: "Le pays du flamenco et de la paella." },
+      // Asie
+      cn: { flag: '🇨🇳', name: 'Chine',        capital: 'Pékin',       lat: 35, lon: 105, continent: 'asia',      fact: "La Grande Muraille mesure 21 000 km." },
+      jp: { flag: '🇯🇵', name: 'Japon',        capital: 'Tokyo',       lat: 36, lon: 138, continent: 'asia',      fact: "Le pays des cerisiers en fleurs et des mangas." },
+      in: { flag: '🇮🇳', name: 'Inde',         capital: 'New Delhi',   lat: 21, lon:  78, continent: 'asia',      fact: "Le Taj Mahal est un monument d'amour." },
+      th: { flag: '🇹🇭', name: 'Thaïlande',    capital: 'Bangkok',     lat: 15, lon: 100, continent: 'asia',      fact: "Le pays des éléphants et des temples dorés." },
+      kr: { flag: '🇰🇷', name: 'Corée du Sud', capital: 'Séoul',       lat: 37, lon: 128, continent: 'asia',      fact: "Pays de la K-pop et du kimchi." },
+      // Afrique
+      eg: { flag: '🇪🇬', name: 'Égypte',       capital: 'Le Caire',    lat: 27, lon:  30, continent: 'africa',    fact: "Les pyramides ont 4 500 ans." },
+      za: { flag: '🇿🇦', name: 'Afrique du Sud', capital: 'Pretoria',  lat: -30, lon: 25, continent: 'africa',    fact: "Trois capitales : Pretoria, Le Cap, Bloemfontein." },
+      ng: { flag: '🇳🇬', name: 'Nigeria',      capital: 'Abuja',       lat:  9, lon:   8, continent: 'africa',    fact: "Le pays le plus peuplé d'Afrique." },
+      ma: { flag: '🇲🇦', name: 'Maroc',        capital: 'Rabat',       lat: 32, lon:  -6, continent: 'africa',    fact: "Le pays du couscous et des médinas." },
+      ke: { flag: '🇰🇪', name: 'Kenya',        capital: 'Nairobi',     lat:  1, lon:  37, continent: 'africa',    fact: "Les safaris et le Kilimandjaro tout proche." },
+      // Amérique du Nord
+      us: { flag: '🇺🇸', name: 'États-Unis',   capital: 'Washington',  lat: 38, lon: -97, continent: 'n_america', fact: "La statue de la Liberté est à New York." },
+      ca: { flag: '🇨🇦', name: 'Canada',       capital: 'Ottawa',      lat: 56, lon: -106, continent: 'n_america', fact: "Le pays des ours et du sirop d'érable." },
+      mx: { flag: '🇲🇽', name: 'Mexique',      capital: 'Mexico',      lat: 23, lon: -102, continent: 'n_america', fact: "Le pays des tacos et des pyramides aztèques." },
+      // Amérique du Sud
+      br: { flag: '🇧🇷', name: 'Brésil',       capital: 'Brasília',    lat: -10, lon: -55, continent: 's_america', fact: "La forêt amazonienne et le Carnaval de Rio !" },
+      ar: { flag: '🇦🇷', name: 'Argentine',    capital: 'Buenos Aires', lat: -34, lon: -64, continent: 's_america', fact: "Le pays du tango et des steaks." },
+      pe: { flag: '🇵🇪', name: 'Pérou',        capital: 'Lima',        lat: -10, lon: -76, continent: 's_america', fact: "Le Machu Picchu, cité inca dans les Andes." },
+      // Océanie
+      au: { flag: '🇦🇺', name: 'Australie',    capital: 'Canberra',    lat: -25, lon: 134, continent: 'oceania',   fact: "Kangourous, koalas et Grande Barrière de Corail." },
+      nz: { flag: '🇳🇿', name: 'Nouvelle-Zélande', capital: 'Wellington', lat: -41, lon: 174, continent: 'oceania', fact: "Le pays du Seigneur des Anneaux et des kiwis." },
+    };
+
+    // ───────────────── DATA mers et océans ─────────────────
+    const OCEANS = {
+      pacific:  { emoji: '🌊', name: 'Océan Pacifique',  lat:   0, lon: -150, type: 'ocean',
+                  fact: "Le plus grand océan du monde — il couvre 1/3 de la Terre !" },
+      atlantic: { emoji: '🌊', name: 'Océan Atlantique', lat:   0, lon:  -30, type: 'ocean',
+                  fact: "Sépare l'Amérique de l'Europe et l'Afrique." },
+      indian:   { emoji: '🌊', name: 'Océan Indien',     lat: -20, lon:   80, type: 'ocean',
+                  fact: "Le plus chaud des trois grands océans." },
+      arctic:   { emoji: '🧊', name: 'Océan Arctique',   lat:  85, lon:    0, type: 'ocean',
+                  fact: "Couvert de glace presque toute l'année." },
+      southern: { emoji: '🐧', name: 'Océan Austral',    lat: -65, lon:    0, type: 'ocean',
+                  fact: "Autour de l'Antarctique — manchots et baleines." },
+      mediterranean: { emoji: '⛵', name: 'Mer Méditerranée', lat: 36, lon: 18, type: 'sea',
+                  fact: "Entre l'Europe, l'Afrique et l'Asie — climat doux." },
+      caribbean: { emoji: '🏝️', name: 'Mer des Caraïbes', lat: 15, lon: -75, type: 'sea',
+                  fact: "Plages, palmiers et pirates célèbres." },
+      red:      { emoji: '🐠', name: 'Mer Rouge',         lat: 22, lon:  38, type: 'sea',
+                  fact: "Entre l'Égypte et l'Arabie — coraux magnifiques." },
+    };
+
+    // ───────────────── DATA repères pédagogiques (montagnes, fleuves, déserts) ─────────────────
+    const LANDMARKS = {
+      everest:  { emoji: '⛰️', name: 'Mont Everest',  lat: 28, lon:  87, type: 'mountain',
+                  fact: "8848 m — le plus haut sommet du monde !" },
+      kilimanjaro: { emoji: '🏔️', name: 'Kilimandjaro', lat: -3, lon: 37, type: 'mountain',
+                  fact: "Le plus haut sommet d'Afrique (5895 m)." },
+      andes:    { emoji: '🗻', name: 'Cordillère des Andes', lat: -20, lon: -68, type: 'mountain',
+                  fact: "La plus longue chaîne de montagnes du monde (7000 km)." },
+      amazon:   { emoji: '🌳', name: 'Amazone',       lat: -3, lon: -60, type: 'river',
+                  fact: "Le fleuve le plus puissant du monde, dans la plus grande forêt." },
+      nile:     { emoji: '🐊', name: 'Le Nil',         lat: 25, lon:  32, type: 'river',
+                  fact: "Le plus long fleuve d'Afrique (6650 km)." },
+      sahara:   { emoji: '🏜️', name: 'Sahara',         lat: 23, lon:   8, type: 'desert',
+                  fact: "Le plus grand désert chaud du monde (Afrique du Nord)." },
+      gobi:     { emoji: '🐪', name: 'Désert de Gobi', lat: 43, lon: 105, type: 'desert',
+                  fact: "Le grand désert de Chine et Mongolie — fossiles de dinosaures !" },
+    };
+
+    // ───────────────── Couches affichables ─────────────────
+    const LAYERS = {
+      continents: { label: '🌍 Continents', emoji: '🌍', data: CONTINENTS, kind: 'continent' },
+      countries:  { label: '🏁 Pays',       emoji: '🏁', data: COUNTRIES,  kind: 'country' },
+      oceans:     { label: '🌊 Mers/Océans', emoji: '🌊', data: OCEANS,     kind: 'ocean' },
+      landmarks:  { label: '⛰️ Repères',    emoji: '⛰️', data: LANDMARKS,  kind: 'landmark' },
+    };
+    let activeLayer = 'continents';
+
+    // Conversion lat/lon → vecteur 3D sur sphère unité
+    function latLonToVec3(lat, lon, radius = 1) {
+      const phi   = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      const x = -radius * Math.sin(phi) * Math.cos(theta);
+      const z =  radius * Math.sin(phi) * Math.sin(theta);
+      const y =  radius * Math.cos(phi);
+      return new THREE.Vector3(x, y, z);
+    }
+
+    // ───────────────── Texture procédurale Earth (FALLBACK) ─────────────────
+    // Utilisée si le chargement de l'image NASA Blue Marble échoue (offline).
+    // Continents simplifiés stylisés enfant — utile en backup uniquement.
+    function makeEarthTextureProcedural() {
+      const W = 1024, H = 512;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      // Océan dégradé
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0,   '#8ecdf4');
+      grad.addColorStop(0.5, '#5fa8d5');
+      grad.addColorStop(1,   '#2e6da4');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Helper : lat/lon → pixel (projection equirectangulaire)
+      const px = (lon) => ((lon + 180) / 360) * W;
+      const py = (lat) => ((90 - lat) / 180) * H;
+
+      // Continents stylisés enfant — formes simples, couleurs flat
+      ctx.fillStyle = '#7ec56c';
+
+      // AMÉRIQUE DU NORD (lat 15→70, lon -160→-50)
+      ctx.beginPath();
+      ctx.moveTo(px(-160), py(60));
+      ctx.quadraticCurveTo(px(-150), py(70), px(-100), py(70));
+      ctx.quadraticCurveTo(px(-60), py(68), px(-55), py(50));
+      ctx.quadraticCurveTo(px(-65), py(35), px(-80), py(25));
+      ctx.quadraticCurveTo(px(-100), py(18), px(-110), py(25));
+      ctx.quadraticCurveTo(px(-130), py(35), px(-160), py(60));
+      ctx.closePath();
+      ctx.fill();
+
+      // AMÉRIQUE DU SUD (lat -55→12, lon -82→-35)
+      ctx.beginPath();
+      ctx.moveTo(px(-80), py(10));
+      ctx.quadraticCurveTo(px(-70), py(0), px(-58), py(-10));
+      ctx.quadraticCurveTo(px(-45), py(-25), px(-50), py(-45));
+      ctx.quadraticCurveTo(px(-65), py(-55), px(-72), py(-40));
+      ctx.quadraticCurveTo(px(-80), py(-20), px(-80), py(10));
+      ctx.closePath();
+      ctx.fill();
+
+      // EUROPE (lat 36→72, lon -10→40)
+      ctx.beginPath();
+      ctx.moveTo(px(-10), py(36));
+      ctx.quadraticCurveTo(px(0), py(65), px(40), py(70));
+      ctx.quadraticCurveTo(px(50), py(60), px(40), py(45));
+      ctx.quadraticCurveTo(px(20), py(38), px(-10), py(36));
+      ctx.closePath();
+      ctx.fill();
+
+      // AFRIQUE (lat -35→37, lon -18→52)
+      ctx.beginPath();
+      ctx.moveTo(px(-15), py(35));
+      ctx.quadraticCurveTo(px(20), py(35), px(50), py(15));
+      ctx.quadraticCurveTo(px(45), py(-5), px(30), py(-15));
+      ctx.quadraticCurveTo(px(25), py(-35), px(15), py(-32));
+      ctx.quadraticCurveTo(px(-5), py(-20), px(-15), py(0));
+      ctx.quadraticCurveTo(px(-18), py(20), px(-15), py(35));
+      ctx.closePath();
+      ctx.fill();
+
+      // ASIE (lat 5→75, lon 40→180)
+      ctx.beginPath();
+      ctx.moveTo(px(40), py(70));
+      ctx.quadraticCurveTo(px(90), py(75), px(150), py(72));
+      ctx.quadraticCurveTo(px(170), py(60), px(160), py(40));
+      ctx.quadraticCurveTo(px(130), py(20), px(100), py(15));
+      ctx.quadraticCurveTo(px(80), py(10), px(70), py(20));
+      ctx.quadraticCurveTo(px(50), py(35), px(40), py(50));
+      ctx.quadraticCurveTo(px(38), py(60), px(40), py(70));
+      ctx.closePath();
+      ctx.fill();
+
+      // OCÉANIE (Australie, lat -45→-10, lon 110→160)
+      ctx.beginPath();
+      ctx.moveTo(px(112), py(-12));
+      ctx.quadraticCurveTo(px(140), py(-10), px(155), py(-20));
+      ctx.quadraticCurveTo(px(155), py(-38), px(135), py(-40));
+      ctx.quadraticCurveTo(px(115), py(-38), px(112), py(-12));
+      ctx.closePath();
+      ctx.fill();
+
+      // ANTARCTIQUE (bande basse)
+      ctx.fillStyle = '#e8f4ff';
+      ctx.beginPath();
+      ctx.moveTo(0, py(-65));
+      ctx.lineTo(W, py(-65));
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // GROENLAND (calotte) — un peu de blanc en haut nord
+      ctx.fillStyle = '#f1f8ff';
+      ctx.beginPath();
+      ctx.ellipse(px(-40), py(75), 60, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Texture finale
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    // ───────────────── Three.js setup ─────────────────
+    const canvas = document.getElementById('earth-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    function sz() { renderer.setSize(window.innerWidth, window.innerHeight, false); }
+    sz();
+    window.addEventListener('resize', () => {
+      sz();
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+    });
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0, 3.5);
+
+    // Lumières — un peu d'ambiance + key light
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const sunLight = new THREE.DirectionalLight(0xfff4dc, 0.9);
+    sunLight.position.set(5, 3, 5);
+    scene.add(sunLight);
+
+    // v0.6.9 — Earth sphere avec VRAIE texture NASA Blue Marble (réaliste).
+    // Fallback procédural si offline ou erreur de chargement.
+    const geo = new THREE.SphereGeometry(1, 96, 96);  // résolution + élevée (96 segments)
+    const mat = new THREE.MeshPhongMaterial({
+      map: makeEarthTextureProcedural(),  // fallback initial pendant le chargement
+      shininess: 18,
+      specular: new THREE.Color(0x334455),
+    });
+    const earth = new THREE.Mesh(geo, mat);
+    scene.add(earth);
+
+    // Charge la texture haute qualité en arrière-plan (NASA Blue Marble depuis Three.js examples)
+    const EARTH_TEXTURE_URLS = [
+      'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r180/examples/textures/planets/earth_atmos_2048.jpg',
+      'https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg',
+    ];
+    (async () => {
+      const loader = new THREE.TextureLoader();
+      for (const url of EARTH_TEXTURE_URLS) {
+        try {
+          const tex = await new Promise((res, rej) => {
+            loader.load(url, res, undefined, rej);
+          });
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 8;
+          mat.map = tex;
+          mat.needsUpdate = true;
+          console.log('[earth] texture HQ chargée:', url);
+          return;
+        } catch (e) {
+          console.warn('[earth] texture HQ fail', url, e);
+        }
+      }
+      console.warn('[earth] toutes les sources HQ ont échoué — fallback procédural conservé');
+    })();
+
+    // Bump map / specular optionnels (réalisme)
+    (async () => {
+      const SPEC_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r180/examples/textures/planets/earth_specular_2048.jpg';
+      try {
+        const loader = new THREE.TextureLoader();
+        const spec = await new Promise((res, rej) => loader.load(SPEC_URL, res, undefined, rej));
+        mat.specularMap = spec;
+        mat.needsUpdate = true;
+      } catch (_) {}
+    })();
+
+    // Halo atmosphérique (cercle bleu translucide)
+    const haloGeo = new THREE.SphereGeometry(1.06, 32, 32);
+    const haloMat = new THREE.ShaderMaterial({
+      transparent: true, side: THREE.BackSide,
+      uniforms: {
+        c: { value: 0.5 },
+        p: { value: 4.5 },
+        glowColor: { value: new THREE.Color(0x7adfff) },
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 glowColor; uniform float c; uniform float p;
+        varying vec3 vNormal;
+        void main() {
+          float intensity = pow(c - dot(vNormal, vec3(0.0, 0.0, 1.0)), p);
+          gl_FragColor = vec4(glowColor, 1.0) * intensity;
+        }`,
+    });
+    scene.add(new THREE.Mesh(haloGeo, haloMat));
+
+    // ───────────────── Markers (couche active) ─────────────────
+    const labelsRoot = document.getElementById('labels-root');
+    let markers = [];
+    function buildMarkers() {
+      labelsRoot.innerHTML = '';
+      markers = [];
+      const layer = LAYERS[activeLayer];
+      Object.entries(layer.data).forEach(([key, item]) => {
+        const div = document.createElement('div');
+        div.className = 'marker marker-' + layer.kind;
+        div.dataset.key = key;
+        // Pour pays : emoji drapeau + nom court ; pour autres : emoji + name
+        const label = (layer.kind === 'country')
+          ? `${item.flag} ${item.name}`
+          : `${item.emoji || ''} ${item.title || item.name}`;
+        div.innerHTML = label.trim();
+        div.addEventListener('click', () => openMarker(key));
+        labelsRoot.appendChild(div);
+        markers.push({ key, el: div, vec: latLonToVec3(item.lat, item.lon, 1.02), item, layer: activeLayer });
+      });
+    }
+
+    // Met à jour la position 2D des markers en fonction de la rotation de la sphère
+    function updateMarkers() {
+      for (const m of markers) {
+        const worldPos = m.vec.clone().applyMatrix4(earth.matrixWorld);
+        // Projection caméra → coordonnées écran
+        const proj = worldPos.clone().project(camera);
+        const x = (proj.x * 0.5 + 0.5) * window.innerWidth;
+        const y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+        m.el.style.left = x + 'px';
+        m.el.style.top = y + 'px';
+        // Cache si l'élément est sur la face arrière de la sphère (z dans camera space > 0)
+        const camPos = worldPos.clone().applyMatrix4(camera.matrixWorldInverse);
+        const isBehind = camPos.z > -1.0; // proche caméra OK, derrière sphère = caché
+        // Plus précis : produit scalaire normale × direction caméra
+        const normalWorld = m.vec.clone().normalize().applyQuaternion(earth.quaternion);
+        const camDir = camera.position.clone().sub(worldPos).normalize();
+        const dot = normalWorld.dot(camDir);
+        m.el.classList.toggle('behind', dot < 0.05);
+      }
+    }
+
+    // ───────────────── Rotation + interaction drag ─────────────────
+    let isPaused = false;
+    let dragging = false;
+    let dragStart = null;
+    let yawVelocity = 0.003;  // rotation Y auto
+    let yawCurrent = 0;
+    let pitchCurrent = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true; dragStart = { x: e.clientX, y: e.clientY };
+      isPaused = true;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      yawCurrent += dx * 0.005;
+      pitchCurrent = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, pitchCurrent + dy * 0.005));
+      dragStart = { x: e.clientX, y: e.clientY };
+    });
+    canvas.addEventListener('pointerup', () => { dragging = false; });
+    canvas.addEventListener('pointerleave', () => { dragging = false; });
+
+    // Click raycaster pour identifier continent
+    const raycaster = new THREE.Raycaster();
+    const mouseNDC = new THREE.Vector2();
+    canvas.addEventListener('click', (e) => {
+      if (Math.abs((e.clientX - (dragStart?.x || e.clientX))) > 5) return; // drag detected, skip
+      mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouseNDC, camera);
+      const hits = raycaster.intersectObject(earth);
+      if (hits.length > 0) {
+        const hitPoint = hits[0].point.clone();
+        const local = hitPoint.applyMatrix4(earth.matrixWorld.clone().invert());
+        const r = local.length();
+        const lat = Math.asin(local.y / r) * 180 / Math.PI;
+        const lon = Math.atan2(local.z, -local.x) * 180 / Math.PI - 180;
+        // Trouve l'item le plus proche DANS LA COUCHE ACTIVE
+        const layer = LAYERS[activeLayer];
+        let best = null, bestDist = 1e9;
+        for (const [key, c] of Object.entries(layer.data)) {
+          // Calcul distance angulaire approximative (lat/lon mod)
+          let dlat = c.lat - lat;
+          let dlon = c.lon - lon;
+          while (dlon > 180) dlon -= 360;
+          while (dlon < -180) dlon += 360;
+          const d = Math.hypot(dlat, dlon * Math.cos(lat * Math.PI / 180));
+          if (d < bestDist) { bestDist = d; best = key; }
+        }
+        // Seuil plus tolérant pour pays (denses) que pour continents
+        const threshold = (activeLayer === 'countries') ? 12 : 35;
+        if (best && bestDist < threshold) openMarker(best);
+      }
+    });
+
+    // ───────────────── Layer picker (couches pédagogiques) ─────────────────
+    function refreshLayerButtons() {
+      document.querySelectorAll('.layer-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.layer === activeLayer);
+      });
+    }
+    document.querySelectorAll('.layer-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        activeLayer = b.dataset.layer;
+        refreshLayerButtons();
+        buildMarkers();
+      });
+    });
+    buildMarkers();   // initial render
+
+    // ───────────────── Pause / Reset ─────────────────
+    const pauseBtn = document.getElementById('btn-pause');
+    pauseBtn.addEventListener('click', () => {
+      isPaused = !isPaused;
+      pauseBtn.textContent = isPaused ? '▶' : '⏸';
+    });
+    const resetBtn = document.getElementById('btn-reset');
+    resetBtn.addEventListener('click', () => {
+      yawCurrent = 0; pitchCurrent = 0;
+      isPaused = false; pauseBtn.textContent = '⏸';
+    });
+
+    // ───────────────── Boucle anim ─────────────────
+    function loop() {
+      if (!isPaused && !dragging) yawCurrent += yawVelocity;
+      earth.rotation.y = yawCurrent;
+      earth.rotation.x = pitchCurrent;
+      updateMarkers();
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    }
+    loop();
+
+    // ───────────────── Modale info (continent/pays/océan/repère) ─────────────────
+    function openMarker(key) {
+      const layer = LAYERS[activeLayer];
+      const item = layer.data[key];
+      if (!item) return;
+      let emoji, title, desc;
+      if (activeLayer === 'continents') {
+        emoji = item.emoji; title = item.title; desc = item.desc;
+      } else if (activeLayer === 'countries') {
+        emoji = item.flag;
+        title = item.name;
+        desc = `Capitale : ${item.capital}. ${item.fact}`;
+      } else if (activeLayer === 'oceans') {
+        emoji = item.emoji; title = item.name; desc = item.fact;
+      } else { // landmarks
+        emoji = item.emoji; title = item.name; desc = item.fact;
+      }
+      document.getElementById('info-emoji').textContent = emoji;
+      document.getElementById('info-title').textContent = title;
+      document.getElementById('info-desc').textContent = desc;
+      document.getElementById('info-modal').classList.add('open');
+      isPaused = true; pauseBtn.textContent = '▶';
+      try {
+        window.parent.postMessage({
+          type: 'world-marker-clicked',
+          layer: activeLayer, key, title, desc
+        }, '*');
+      } catch (e) {}
+    }
+    // Garde la compat avec l'ancienne API
+    function openContinent(key) {
+      if (activeLayer !== 'continents') { activeLayer = 'continents'; buildMarkers(); refreshLayerButtons(); }
+      openMarker(key);
+    }
+    document.getElementById('info-close').addEventListener('click', () => {
+      document.getElementById('info-modal').classList.remove('open');
+      isPaused = false; pauseBtn.textContent = '⏸';
+    });
+    document.getElementById('info-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'info-modal') {
+        document.getElementById('info-modal').classList.remove('open');
+        isPaused = false; pauseBtn.textContent = '⏸';
+      }
+    });
+
+    // ───────────────── Étoiles flottantes en fond ─────────────────
+    for (let i = 0; i < 30; i++) {
+      const s = document.createElement('div');
+      s.className = 'star';
+      const sz2 = 2 + Math.random() * 4;
+      s.style.width = sz2 + 'px';
+      s.style.height = sz2 + 'px';
+      s.style.left = Math.random() * 100 + '%';
+      s.style.top = Math.random() * 100 + '%';
+      s.style.animationDelay = (Math.random() * 3) + 's';
+      document.body.appendChild(s);
+    }
+
+    // ───────────────── Bridge parent (scene_manager) ─────────────────
+    const _embedded = (window.parent !== window);
+    if (_embedded) {
+      const ready = () => {
+        try {
+          window.parent.postMessage({
+            type: 'scene-ready', scene: 'world',
+            tools: ['focus_continent'], version: '0.6.5'
+          }, '*');
+        } catch (e) {}
+      };
+      setTimeout(ready, 100);
+
+      // v0.8.16 — Relay Space vers parent (iframe world capturait la barre espace en focus → mic mort)
+      const __relaySpaceToParent = (type) => {
+        try { window.parent.__forwardSpaceFromIframe?.(type); }
+        catch (_) {
+          try { window.parent.postMessage({ type: 'fwd-key-space', action: type }, '*'); } catch (_) {}
+        }
+      };
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.key === ' ') { e.preventDefault(); __relaySpaceToParent('down'); }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' || e.key === ' ') { e.preventDefault(); __relaySpaceToParent('up'); }
+      });
+
+      window.addEventListener('message', (ev) => {
+        const m = ev.data;
+        if (!m || m.type !== 'cosmos-cmd') return;
+        const { tool, args = [], cmdId } = m;
+        const reply = (payload) => {
+          try { ev.source?.postMessage({ type: 'cosmos-cmd-result', cmdId, ...payload }, '*'); } catch (e) {}
+        };
+        if (tool === 'focus_continent') {
+          const key = args[0];
+          if (CONTINENTS[key]) {
+            // Aligne la sphère pour que le continent soit face caméra
+            const c = CONTINENTS[key];
+            const targetYaw = -((c.lon + 180) * Math.PI / 180) + Math.PI;
+            yawCurrent = targetYaw;
+            pitchCurrent = -c.lat * Math.PI / 180 * 0.6;
+            // v0.8.22 — NE PAS auto-ouvrir le modal (bloquait les interactions, mandat author 18/05).
+            // Le modal s'ouvre uniquement au clic utilisateur sur un marker.
+            // S'assurer que la rotation continue (pas de pause héritée d'un état précédent).
+            if (activeLayer !== 'continents') { activeLayer = 'continents'; buildMarkers(); refreshLayerButtons(); }
+            isPaused = false; pauseBtn.textContent = '⏸';
+            reply({ result: { ok: true, target: key } });
+          } else {
+            reply({ error: `continent inconnu: ${key}` });
+          }
+        } else {
+          reply({ error: `tool inconnu: ${tool}`, available: ['focus_continent'] });
+        }
+      });
+    }
+  </script>
+</body>
+</html>

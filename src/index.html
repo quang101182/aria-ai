@@ -1,0 +1,2692 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>ProjetEduc — Avatar éducatif</title>
+  <link rel="manifest" href="/src/manifest.json">
+  <link rel="icon" type="image/x-icon" href="/src/favicon.ico">
+  <link rel="apple-touch-icon" href="/src/assets/icon-192.png">
+  <meta name="theme-color" content="#7adfff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- v0.7.9 — OpenDyslexic font (activée si body.ui-dyslexia) -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/opendyslexic@1.0.3/index.min.css" media="(prefers-reduced-motion)" onload="this.media='all'">
+  <style>
+    body, html { width: 100%; height: 100%; margin: 0; padding: 0; background: #0a0a14; color: #e0e0e0; font-family: system-ui, sans-serif; overflow: hidden; }
+    #avatar { display: block; position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+    #hud { position: absolute; top: 16px; left: 16px; z-index: 10; background: rgba(0,0,0,0.55); padding: 12px 18px; border-radius: 10px; max-width: 520px; backdrop-filter: blur(6px); }
+    #hud h1 { margin: 0 0 6px; font-size: 14px; color: #7adfff; letter-spacing: 0.5px; display: flex; align-items: center; gap: 10px; }
+    #hud p { margin: 4px 0; font-size: 12px; color: #aaa; }
+    #status { font-weight: 600; color: #f5d76e; }
+    .row { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    button, select { background: #1d3557; color: white; border: 1px solid #2d4f7a; padding: 6px 11px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+    button:hover, select:hover { background: #2d4f7a; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    select { background: #1a1a2e; }
+    /* v0.7.12 — Restreint au lang-pill (son usage original) + persona/scene-btn qui ont leurs propres rules.
+       Le sélecteur global `button.active` était trop large et collait un fond cyan sur les tabs du drawer
+       (.sd-tab.active) → texte cyan sur fond cyan = illisible. Bug remonté par author 16/05. */
+    #lang-pill button.active, #persona-list button.active { background: #7adfff; color: #0a0a14; border-color: #7adfff; font-weight: 600; }
+
+    /* Bouton mic avec état recording pulsé */
+    #btn-mic { position: relative; }
+    #btn-mic.recording { background: #c92a2a; border-color: #ff6b6b; color: #fff; animation: mic-pulse 1.2s ease-in-out infinite; }
+    @keyframes mic-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255,107,107,0.55); }
+      50%      { box-shadow: 0 0 0 12px rgba(255,107,107,0); }
+    }
+
+    /* v0.5.7 — Mini-volume flottant (visible mode kid + dev, caché en démo TikTok) */
+    #kid-volume {
+      position: absolute; top: 14px; right: 60px; z-index: 295;
+      display: flex; align-items: center; gap: 6px;
+    }
+    #kid-volume-btn {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: rgba(10,10,20,0.5); color: rgba(255,255,255,0.65);
+      border: 1px solid rgba(255,255,255,0.15);
+      cursor: pointer; backdrop-filter: blur(4px);
+      font-size: 16px; display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s;
+    }
+    #kid-volume-btn:hover { background: rgba(29,53,87,0.85); color: #7adfff; border-color: #7adfff; }
+    #kid-volume-popup {
+      display: none; align-items: center; gap: 8px;
+      background: rgba(10,10,20,0.85); backdrop-filter: blur(8px);
+      border: 1px solid rgba(122,223,255,0.25);
+      padding: 6px 10px; border-radius: 999px;
+    }
+    #kid-volume.open #kid-volume-popup { display: flex; }
+    #kid-volume-slider { width: 120px; }
+    #kid-volume-val { font-size: 11px; color: #7adfff; min-width: 36px; text-align: right; }
+    body.demo #kid-volume { display: none; }
+
+    /* v0.7.9 — Accessibilité — DYSLEXIE : police OpenDyslexic via CDN + spacing + fond doux */
+    body.ui-dyslexia {
+      font-family: 'OpenDyslexic', 'Comic Sans MS', system-ui, sans-serif !important;
+    }
+    body.ui-dyslexia, body.ui-dyslexia * {
+      letter-spacing: 0.04em !important;
+      word-spacing: 0.16em !important;
+      line-height: 1.7 !important;
+    }
+    body.ui-dyslexia { background: linear-gradient(180deg, #fef9e7 0%, #fdebd0 100%) !important; }
+    body.ui-dyslexia #hud, body.ui-dyslexia #persona-panel, body.ui-dyslexia #scene-panel,
+    body.ui-dyslexia .marker, body.ui-dyslexia .pf-list-item, body.ui-dyslexia .sd-mode-card {
+      background: rgba(255,253,240,0.96) !important; color: #2d2d4a !important;
+    }
+    body.ui-dyslexia .chalkboard-root, body.ui-dyslexia .cb-token { color: #2d2d4a !important; }
+
+    /* v0.7.9 — Accessibilité — TSA : interface ultra-épurée, animations désactivées */
+    body.ui-tsa * { animation: none !important; transition: none !important; }
+    body.ui-tsa #scene-panel, body.ui-tsa #log, body.ui-tsa #hud { display: none !important; }
+    body.ui-tsa { background: #f5f5f0 !important; }
+    body.ui-tsa #avatar { filter: saturate(0.85); }
+
+    /* Mode démo TikTok : cache tous les panels debug, garde uniquement avatar */
+    body.demo #hud, body.demo #log, body.demo #persona-panel,
+    body.demo #scene-panel, body.demo #say-panel { display: none !important; }
+    body.demo .scene-back-btn { background: rgba(0,0,0,0.4); border-color: rgba(255,255,255,0.4); color: #fff; }
+    #demo-exit { position: absolute; top: 12px; right: 12px; z-index: 200; display: none;
+      background: rgba(0,0,0,0.6); color: #ccc; border: 1px solid rgba(255,255,255,0.2);
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; cursor: pointer; opacity: 0.35;
+      transition: opacity 0.2s; backdrop-filter: blur(4px); }
+    #demo-exit:hover { opacity: 1; }
+    body.demo #demo-exit { display: block; }
+
+    .volume-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 8px; background: rgba(255,255,255,0.04); border-radius: 6px; }
+    .volume-row label { font-size: 11px; color: #aaa; min-width: 76px; }
+    .volume-slider { flex: 1; accent-color: #7adfff; cursor: pointer; height: 4px; }
+    .volume-val { font-size: 11px; color: #7adfff; min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    /* v0.7.11 — Lang pill déplacé vers settings drawer (config parentale). Caché ici. */
+    #lang-pill { display: none !important; }
+
+    #persona-panel { position: absolute; top: 16px; right: 16px; z-index: 10; background: rgba(0,0,0,0.6); padding: 12px; border-radius: 10px; backdrop-filter: blur(6px); width: 240px; }
+    #persona-panel h2, #scene-panel h2 { margin: 0 0 8px; font-size: 12px; color: #7adfff; text-transform: uppercase; letter-spacing: 1px; }
+    .persona-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .persona-card { background: #1a1a2e; border: 2px solid transparent; border-radius: 8px; padding: 8px 6px; cursor: pointer; text-align: center; font-size: 11px; transition: all 0.15s; }
+    .persona-card:hover { background: #2d2d4a; }
+    .persona-card.active { border-color: #7adfff; background: #1d3557; }
+    .persona-card .name { font-weight: 600; }
+    .persona-card .meta { color: #888; font-size: 10px; }
+
+    /* v0.5.9 — En mode KID : persona-panel HUD CACHÉ (jargon technique 'fr-siwis').
+       L'enfant change d'avatar via TAP sur l'avatar 3D → carrousel plein écran
+       (avatar_carousel.js, vote 3-LLM unanime 14/05). */
+    body.ui-kid #persona-panel { display: none !important; }
+
+    #scene-panel { position: absolute; top: 290px; right: 16px; z-index: 10; background: rgba(0,0,0,0.6); padding: 12px; border-radius: 10px; backdrop-filter: blur(6px); width: 240px; }
+    .scene-list { display: flex; flex-direction: column; gap: 4px; }
+    .scene-btn { background: #1a1a2e; border: 1px solid #2d4f7a; color: #e0e0e0; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; text-align: left; }
+    .scene-btn:hover { background: #2d2d4a; }
+    .scene-btn.active { background: #1d3557; border-color: #7adfff; color: #7adfff; font-weight: 600; }
+
+    #say-panel { position: absolute; bottom: 16px; left: 16px; right: 280px; z-index: 10; background: rgba(0,0,0,0.7); padding: 12px; border-radius: 10px; backdrop-filter: blur(6px); display: flex; gap: 10px; align-items: stretch; max-height: 120px; }
+    #say-input { flex: 1; background: #0d0d18; color: #e0e0e0; border: 1px solid #2d4f7a; border-radius: 6px; padding: 8px 12px; font-size: 13px; font-family: inherit; resize: none; }
+    #say-input:focus { outline: none; border-color: #7adfff; }
+    #say-actions { display: flex; flex-direction: column; gap: 6px; min-width: 130px; }
+
+    #log { position: absolute; bottom: 150px; left: 16px; max-height: 130px; width: 500px; overflow-y: auto; background: rgba(0,0,0,0.7); padding: 8px 12px; font-family: ui-monospace, monospace; font-size: 10px; border-radius: 8px; z-index: 9; }
+    .log-line { margin: 1px 0; }
+    .log-info { color: #aaa; } .log-ok { color: #5cb85c; } .log-err { color: #ff6b6b; } .log-warn { color: #f5d76e; }
+
+    /* v0.7.10 — Mini-pill LLM mode visible aussi en mode KID (le HUD est caché en kid).
+       Demande user 14/05 22:45 : "j'ai activé l'API, je n'ai aucune indication sur la page enfant que l'API est actif". */
+    #kid-llm-pill {
+      position: absolute; top: 14px; right: 110px; z-index: 282;
+      display: none; align-items: center; gap: 6px;
+      height: 30px; padding: 0 12px; border-radius: 999px;
+      background: rgba(10,10,20,0.5); color: rgba(255,255,255,0.65);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.3px;
+      backdrop-filter: blur(4px); pointer-events: none;
+      transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+    }
+    body.ui-kid #kid-llm-pill { display: inline-flex; }
+    /* Dev mode : caché car le HUD a déjà son badge */
+    body.ui-dev #kid-llm-pill { display: none; }
+    #kid-llm-pill.cloud {
+      background: linear-gradient(135deg, rgba(122,223,255,0.95), rgba(92,184,92,0.95));
+      color: #003;
+      box-shadow: 0 4px 12px rgba(122,223,255,0.4);
+    }
+
+    /* v0.8.26 — Bouton "Mon Profil" : ouvre une modal qui liste tout ce que Aria
+       a memorise sur l'enfant. Convergence multi-presets harness friday-vs-educ :
+       les 5 modes Friday ont identifie le gap "pas d'interface profil utilisateur". */
+    #mon-profil-btn {
+      position: absolute; top: 14px; right: 200px; z-index: 282;
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 30px; padding: 0 12px; border-radius: 999px;
+      background: rgba(10,10,20,0.5); color: rgba(255,255,255,0.7);
+      border: 1px solid rgba(255,255,255,0.15);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.3px;
+      backdrop-filter: blur(4px); cursor: pointer;
+      transition: all 0.2s;
+    }
+    body.ui-kid #mon-profil-btn { display: none; } /* Cache en mode KID pur (acces parent) */
+    body.ui-dev #mon-profil-btn { display: inline-flex; }
+    #mon-profil-btn:hover { background: rgba(29,53,87,0.85); color: #7adfff; border-color: #7adfff; }
+
+    #mon-profil-modal {
+      position: fixed; inset: 0; z-index: 9999; display: none;
+      background: rgba(0,0,0,0.7); backdrop-filter: blur(6px);
+      align-items: center; justify-content: center;
+    }
+    #mon-profil-modal.open { display: flex; }
+    #mon-profil-modal-content {
+      background: linear-gradient(135deg, #1a1a2e, #16213e);
+      color: #fff; border-radius: 16px; padding: 24px;
+      width: min(720px, 92vw); max-height: 86vh; overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+    #mon-profil-modal h2 { margin: 0 0 8px 0; font-size: 22px; }
+    #mon-profil-modal .subtitle { color: #aaa; font-size: 13px; margin-bottom: 16px; }
+    #mon-profil-modal .fact-row {
+      display: flex; align-items: flex-start; gap: 12px;
+      background: rgba(255,255,255,0.04); border-radius: 10px;
+      padding: 12px; margin-bottom: 8px;
+    }
+    #mon-profil-modal .fact-text { flex: 1; }
+    #mon-profil-modal .fact-text .fact-body { font-size: 14px; line-height: 1.4; }
+    #mon-profil-modal .fact-text .fact-meta {
+      font-size: 11px; color: #888; margin-top: 4px;
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    #mon-profil-modal .fact-text .fact-meta .tag {
+      background: rgba(122,223,255,0.18); color: #7adfff;
+      padding: 2px 6px; border-radius: 4px; font-weight: 600;
+    }
+    #mon-profil-modal .fact-row button {
+      background: rgba(255,107,107,0.18); color: #ff8b8b;
+      border: 1px solid rgba(255,107,107,0.3);
+      border-radius: 8px; padding: 6px 10px; cursor: pointer;
+      font-size: 12px; font-weight: 600; transition: all 0.15s;
+    }
+    #mon-profil-modal .fact-row button:hover { background: rgba(255,107,107,0.35); }
+    #mon-profil-modal .footer {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08);
+    }
+    #mon-profil-modal .empty {
+      text-align: center; color: #888; padding: 32px 16px;
+      background: rgba(255,255,255,0.03); border-radius: 10px;
+    }
+    #mon-profil-modal .close-btn {
+      background: rgba(122,223,255,0.18); color: #7adfff;
+      border: 1px solid rgba(122,223,255,0.3);
+      border-radius: 8px; padding: 8px 16px; cursor: pointer;
+      font-size: 13px; font-weight: 600;
+    }
+    #mon-profil-modal .total-count { color: #aaa; font-size: 12px; }
+
+    /* v0.7.10 — Bouton "Choisir avatar" dédié (mode kid).
+       Demande user 14/05 22:34 : remplace le click-anywhere-on-avatar par un bouton clair.
+       Placé près de la profile-pill (top:14, left:155) pour rester groupé avec les contrôles enfant. */
+    #kid-avatar-btn {
+      position: absolute; top: 14px; left: 155px; z-index: 282;
+      display: none; align-items: center; gap: 6px;
+      height: 36px; padding: 0 12px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(255,139,208,0.92), rgba(122,223,255,0.92));
+      color: #1a1a2e; border: 0; cursor: pointer;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.3px;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+      backdrop-filter: blur(4px); transition: transform 0.15s, box-shadow 0.2s;
+    }
+    body.ui-kid #kid-avatar-btn.show { display: inline-flex; }
+    #kid-avatar-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(0,0,0,0.4); }
+    #kid-avatar-btn:active { transform: scale(0.96); }
+
+    /* v0.8.2 — Bouton toggle saisie clavier (mode kid) — accessibilité (muets/dys/timides + bruit ambiant + pas de micro)
+       Placé à côté de #kid-avatar-btn (top:14, left:285) pour rester groupé. */
+    #kid-keyboard-btn {
+      position: absolute; top: 14px; left: 285px; z-index: 282;
+      display: none; align-items: center; gap: 6px;
+      height: 36px; padding: 0 12px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(255,211,92,0.92), rgba(122,223,255,0.92));
+      color: #1a1a2e; border: 0; cursor: pointer;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.3px;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+      backdrop-filter: blur(4px); transition: transform 0.15s, box-shadow 0.2s, background 0.2s;
+    }
+    body.ui-kid #kid-keyboard-btn { display: inline-flex; }
+    #kid-keyboard-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(0,0,0,0.4); }
+    #kid-keyboard-btn:active { transform: scale(0.96); }
+    #kid-keyboard-btn.active {
+      background: linear-gradient(135deg, rgba(122,223,255,0.95), rgba(82,115,255,0.95));
+      color: #fff;
+    }
+    /* v0.8.3 — Input chat enfant dédié (mode kid uniquement, pas le say-panel dev).
+       Bottom-center pill enfant-friendly. Soumet via window.__handleUtterance(text). */
+    #kid-chat {
+      position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+      z-index: 240; display: none;
+      align-items: center; gap: 8px;
+      width: min(560px, 92vw); padding: 8px 10px 8px 18px;
+      background: rgba(20,20,40,0.92); backdrop-filter: blur(10px);
+      border: 1.5px solid rgba(122,223,255,0.55); border-radius: 999px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.55), 0 0 0 4px rgba(122,223,255,0.08);
+      font-family: 'Baloo 2', 'Quicksand', system-ui, sans-serif;
+    }
+    body.ui-kid.kid-keyboard-visible #kid-chat { display: flex; }
+    #kid-chat input {
+      flex: 1; background: transparent; color: #fff;
+      font-size: 17px; line-height: 1.4; font-weight: 500;
+      border: 0; outline: 0; padding: 10px 6px;
+      font-family: inherit;
+    }
+    #kid-chat input::placeholder { color: rgba(255,255,255,0.45); font-weight: 400; }
+    #kid-chat-send {
+      flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
+      background: linear-gradient(135deg, #7adfff, #5273ff);
+      color: #0a0a14; border: 0; cursor: pointer;
+      font-size: 20px; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 4px 14px rgba(82,115,255,0.5);
+    }
+    #kid-chat-send:hover { transform: scale(1.08); box-shadow: 0 6px 20px rgba(82,115,255,0.7); }
+    #kid-chat-send:active { transform: scale(0.94); }
+    #kid-chat-send:disabled { opacity: 0.4; cursor: default; transform: none; box-shadow: none; }
+    /* Mode PiP (scène cosmos/world) : décale au-dessus du transcript pour pas chevaucher avatar PiP */
+    body.has-pip #kid-chat { bottom: 22%; }
+    /* TSA = pas d'animation sur les transforms */
+    body.ui-tsa #kid-keyboard-btn,
+    body.ui-tsa #kid-chat-send { transition: none; }
+    body.ui-tsa #kid-keyboard-btn:hover,
+    body.ui-tsa #kid-chat-send:hover { transform: none; }
+
+    /* v0.7.10 — Indicateur micro push-to-talk visible permanent (kid + dev modes).
+       Demande user 14/05 22:30 : feedback visuel clair "j'écoute" / "stop". */
+    #mic-indicator {
+      position: fixed; top: 22px; left: 50%; transform: translateX(-50%);
+      z-index: 220; pointer-events: none;
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 18px; border-radius: 999px;
+      background: rgba(0,0,0,0.55); backdrop-filter: blur(8px);
+      color: #888; font-size: 13px; font-weight: 700; letter-spacing: 0.3px;
+      transition: background 0.25s, color 0.25s, box-shadow 0.25s, transform 0.25s;
+      opacity: 0; transform: translateX(-50%) translateY(-12px);
+    }
+    #mic-indicator.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #mic-indicator.on {
+      background: linear-gradient(135deg, rgba(255,80,80,0.95), rgba(255,140,80,0.95));
+      color: #fff;
+      box-shadow: 0 0 0 0 rgba(255,80,80,0.7), 0 8px 24px rgba(255,80,80,0.45);
+      animation: mic-pulse 1.2s infinite;
+    }
+    #mic-indicator .mic-dot {
+      width: 12px; height: 12px; border-radius: 50%; background: #5a5a5a;
+      transition: background 0.25s;
+    }
+    #mic-indicator.on .mic-dot { background: #fff; box-shadow: 0 0 8px #fff; }
+    @keyframes mic-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(255,80,80,0.65), 0 8px 24px rgba(255,80,80,0.45); }
+      70% { box-shadow: 0 0 0 22px rgba(255,80,80,0), 0 8px 24px rgba(255,80,80,0.45); }
+      100% { box-shadow: 0 0 0 0 rgba(255,80,80,0), 0 8px 24px rgba(255,80,80,0.45); }
+    }
+    /* TSA = pas d'animation */
+    body.ui-tsa #mic-indicator.on { animation: none; }
+    /* v0.8.16 — Anti-collision cosmos CORRIGÉ (rapport author 17/05 : bottom-center cosmos
+       est OCCUPÉ par #controls cosmos.html → mic-indicator bottom y collisionnait).
+       Politique cohérente UX cross-scènes : mic-indicator reste TOP-CENTER, juste
+       décalé sous cosmos-toolbar (top:18, hauteur ~40px → mic à top:62 = gap 4px). */
+    body.has-scene-cosmos #mic-indicator {
+      top: 62px;
+      bottom: auto;
+      transform: translateX(-50%) translateY(-12px);
+    }
+    body.has-scene-cosmos #mic-indicator.visible {
+      transform: translateX(-50%) translateY(0);
+    }
+    /* v0.8.18 — scene-back-btn : top-center collisionnait avec cosmos-toolbar ET avec
+       mic-indicator (audit algo 17/05 a détecté overlap 149×29 en world). Top-right pris
+       par llm-mode-pill+volume. Décalé en TOP-LEFT row 2 pour COSMOS ET WORLD
+       (cohérence cross-scènes iframe). */
+    body.has-scene-cosmos .scene-back-btn,
+    body.has-scene-world .scene-back-btn {
+      top: 62px !important;
+      left: 16px !important;
+      right: auto !important;
+      transform: translateY(-12px) !important;
+    }
+    body.has-scene-cosmos .scene.active .scene-back-btn,
+    body.has-scene-world .scene.active .scene-back-btn {
+      transform: translateY(0) !important;
+    }
+  </style>
+
+  <script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js/+esm",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "talkinghead": "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.7/modules/talkinghead.mjs"
+  }}
+  </script>
+
+  <script type="module">
+    import { TalkingHead } from "talkinghead";
+    import { bus } from "./lib/status_bus.js";
+    import { mountAnimLayer } from "./lib/anim_layer.js";
+    import { mountAvatarContainer } from "./lib/avatar_container.js";
+    import { mountChalkboard } from "./lib/chalkboard.js";
+    import { mountTranscriptCaption } from "./lib/transcript_caption.js";
+    import { mountSceneManager, PlaceholderScene, IFrameScene } from "./lib/scene_manager.js";
+    import { i18n, t } from "./lib/i18n.js";
+    import { mountSettingsDrawer } from "./lib/settings_drawer.js";
+    import { mountProfileManager } from "./lib/profile_manager.js";
+    // v0.5.9 — helper Permissions central (vote 3-LLM unanime : disabled + guard JS)
+    import * as Permissions from "./lib/permissions.js";
+    // v0.5.9 — Carrousel avatar overlay (tap sur 3D → avatar picker enfant-friendly)
+    import { mountAvatarCarousel } from "./lib/avatar_carousel.js";
+    // v0.6.4 — Sprint 3B : diagnostic initial à création de profil
+    import { mountDiagnostic } from "./lib/diagnostic.js";
+    // v0.7.4 — Sprint 5B : limite temps d'écran
+    import * as ScreenTime from "./lib/screen_time.js";
+    // v0.7.6 — Sprint 6 : pastille cloud budget (indicateur enfant discret)
+    import { mountCloudPastille } from "./lib/cloud_pastille.js";
+    // v0.7.9 — Sprint 6 : onboarding 1er lancement
+    import { mountOnboarding } from "./lib/onboarding.js";
+
+    const POC_VERSION = "0.8.27";  // FIX CRITIQUE cloud crash systématique + strip artefacts + patterns maths (mandat author 20/05 ~19h après 3 séries de logs catastrophe). **Cause racine #1 trouvée** : Service Worker `sw.js:63` interceptait POST /api/chat avec `fetch().catch(() => caches.match())` → caches.match retourne `undefined` pour POST (non-cacheable) → `respondWith(undefined)` → browser "Failed to fetch" SYSTÉMATIQUE même avec clé Anthropic valide en cache. Fix : ne plus intercepter les non-GET dans le SW (return early). author voyait "Failed to fetch" 4ms après chaque tentative cloud → bascule local Qwen 7B Q4 à chaque tour → catastrophe qualité. **Fix #2 strip artefacts post-LLM (safety.filter_output)** : ajout strip_markdown_and_artefacts (JSON leak `( \"text\": \"...\" )`, headers markdown `###`, bold/italic `**__`, phrases anglaises sentinelles "Hi there!"/"perhaps"/"specifically"/"Maybe we can", bullets inline `: 1.` après deux-points). **Fix #3 tool name leak fuzzy** : `_TOOL_NAME_LEAK_FUZZY_RE` pattern `<mot>_<verbe_tool>` capture typos Qwen (echaucheboard_question, chlboard_question, reon_fact) qui passaient en clair au TTS. **Fix #4 meta_router patterns maths élargis** : "On peut faire des additions simples ?" / "Fais-moi un calcul" / "Donne-moi un exercice" / "On fait des maths ensemble ?" / "Donne-moi un petit calcul" — anciens patterns ne matchaient que "math" stricto sensu. **Fix #5 meta_router patterns "guider"** : "peux-tu m'aider à utiliser l'application ?" / "pourrais-tu m'aider à comprendre". // v0.8.26 HOTFIX meta_router (author logs 18:24 — "Tu es capable de me guider dans ton application comme un aide utilisateur") : la formulation EXACTE remontée live n'était pas capturée par les patterns → fallback cloud Anthropic crashé + Qwen 7B local halluciné en anglais avec spam tools (focus_planet+chalkboard_question×2) + TTS prononce "Hi there! I'm ready to explore space..." devant author. Catastrophe live confirmant l'utilité critique de meta_router. Fix : élargissement massif du pattern `capacites` FR+EN (15 nouvelles formulations FR + 7 EN) couvrant : "tu es capable de me guider/aider/expliquer", "guide-moi (dans ton app)", "aide utilisateur", "manuel utilisateur", "tutoriel", "comme un aide/guide/tutoriel", "tu sers à quoi", "tu fais quoi exactement", "comment tu fonctionnes/marches", "comment je t'utilise", "tu peux servir de tutoriel/guide", "sois mon manuel/guide/tutoriel", "tu peux m'expliquer ton application", + équivalents EN ("are you able to guide", "act as my user manual", "how do you work", "be my guide", etc.). 10/10 captés en ~2s via meta_router (test_hotfix_quang_logs.py). Non-régression E2E pipeline 31/31 + non-régression Qwen direct v0821 29/30 = 96.7%. // v0.8.25 SPRINT MANUEL UTILISATEUR VIVANT (mandat author 20/05) — IA capable de répondre AUX QUESTIONS SUR L'APP ELLE-MÊME en mode local. Audit baseline 6/12 = 50% sur questions méta (hallucination prénom "Éléphant", garbage tokens, anglais aléatoire sur "comment faire X"). Verdict 2e avis Groq Llama 3.3 70B (1.4s, option D hybride). 3 sprints livrés : (1) Bloc CAPACITES_GUIDE FR+EN en tête du system prompt (safety.py:27-95, ≤2200 chars, AVANT les règles safety) — listant capacités éducatives + config (clé API sk-ant- via Settings 👨‍👩 Parent, mot de passe parent 4+ chars / 15min, budget cloud USD jour/semaine/mois avec pastille verte<50%/orange/rouge, 4 avatars Brunette/Avaturn/Mpfb/Avatarsdk, profils via pastille top-left, 6 langues FR/EN/ES/PT/DE/IT, raccourcis Espace=micro / S ou virgule=settings / ⌨️=clavier) + limites honnêtes (pas de musique/vidéo/internet/photo/objets connectés). Score Qwen direct 50%→75%. (2) Nouveau module meta_router.py (~430 LOC) : regex FR+EN détectent 14 topics (capacites/cle_api/mot_de_passe/budget/avatars/profils/langues/raccourcis/comment_planete/comment_continent/comment_maths/memoire_capa/limite_musique/limite_video/limite_internet/limite_image) + réponses déterministes pré-écrites bilingues. Self-test 42/42 = 100%. Intégré dans serve._do_chat juste après auto_remember : si match → SSE chunks par phrase + done event {source:meta_router, topic:X} + return (court-circuit LLM). Zéro hallucination sur les sujets couverts. Latence: ~10-50ms vs 5-15s LLM. (3) Harness E2E pipeline test_meta_pipeline_e2e.py (23 prompts couvrant méta + non-méta) : 23/23 = 100% — meta_router court-circuit correctement les méta ET laisse passer les questions normales (planet/continent/maths) au LLM. Backups .bak-v0824 conservés (safety.py, serve.py, index.html, sw.js). — 2 fixes : (1) Cascade LLM cloud → LOCAL avant heuristique. Avant : si cloud `/api/chat` crashe (Failed to fetch / 503 budget block / réseau), handleUserUtterance tombait DIRECT sur les regex pauvres CONTINENT_KEYWORDS+PLANET_MATCHES+RESPONSE_PATTERNS → toute question contextuelle ("Qu'est ce que tu peux me raconter là-dessus ?") tombait sur FALLBACK "Je n'ai pas encore appris à répondre". Fix : handleViaLLM accepte `{forceLocal: true, skipPushUser: true}`, le catch cloud relance un fetch SANS `cloud_api_key` → backend route sur Ollama local (qui marche très bien après les améliorations v0.8.21 : audit 100%). Heuristique regex devient le dernier recours (uniquement si cloud ET local crash). Plus jamais "je n'ai pas appris" quand le local marche. (2) TTS prononciation FR planètes : avant "Voici earth, author !" → mapping FR explicite (earth → la Terre, moon → la Lune, sun → le Soleil, saturn → Saturne, etc.) dans la branche heuristique cosmos. // v0.8.23 SPRINT UX cloud budget mandat author 18/05 ~15h15 — 2 fixes : (1) Collision UI : pastille `#cloud-pastille` "100%" se superposait au pill "Mode magique" car position était `top:14px left:200px` (à droite du pill profil "author ▼" mais collisionnait avec le kid-llm-pill). Fix : déplacée en `top:14px right:92px` (à gauche du bouton hamburger settings). Plus de collision visuelle. (2) Budget perçu comme "jamais reset" : author en mode `month` voit 100% jusqu'au 1er du mois suivant alors qu'il s'attendait à un reset weekly. Ajout (a) endpoint backend `GET /api/cloud_budget_reset/{pid}?mode=all|daily` qui efface total + daily + by_provider (mode all) ou juste daily (mode daily) via `cloud_stats.reset_profile()`, (b) helper console F12 `window.__cloudResetBudget(pid, mode)` qui POST + refresh pastille + log, (c) bouton "↻ Réinitialiser le budget" dans Settings drawer section Limite budget (style rouge-pâle pour signaler destructif, avec confirm explicite). // v0.8.22 FIX UX mandat author 18/05 ~15h05 — modal popup continent bloquait les interactions à l'ouverture mappemonde via `focus_continent`. Le tool LLM ouvrait auto le info-modal (world.html:752 `setTimeout(openContinent, 600)`) + `isPaused = true` → la rotation se figeait et la sphère devenait inaccessible jusqu'à ce que l'enfant clique "Génial !". Mandat : pop-up à la demande seulement. Fix : retirer l'auto-ouverture sur `focus_continent`, garder uniquement la rotation + zoom + reset `isPaused = false`. Le modal reste accessible via clic utilisateur sur un marker continent (interaction explicite). // v0.8.21 SPRINT LOC2 — Améliorations IA LOCALE (Qwen 7B Q4) — audit 18/05 baseline 73% → cible >85%. Parser tool_calls littéraux étendu (safety.py extract_literal_tool_calls) : (1) pattern JSON inline `tool_name {...}` ou `tool_name({...})`, (2) pattern dump Ollama `{"name":"...","arguments":{...}}` avec auto-déduction si name vide (americas → focus_continent, jupiter → focus_planet), (3) fuzzy match tool_name typos via Levenshtein ≤2 chars (chalkboar_show → chalkboard_show). Nouveau helper `merge_orphan_args(content, tool_calls)` : si Qwen émet tool_call structuré avec arguments={} ET pré-écrit les args en JSON au début du content (ex: `({"name":"jupiter"})Salut Léo…`), fusionne automatiquement. Intégré dans serve.py:_do_chat avant détection littérale. Validé 4 patterns unitaires. Audit baseline `local_qwen_audit_v0821_20260518_161451.json` : 22/30 ✅ — 6 ❌ (Brésil dump, Jupiter args=null, math×3 args orphelins, mémoire artefact). // v0.8.20 SPRINT H6 — fix 2 régressions reportées author 17/05 ~02h40 : (1) "Je peux voir la France" → fallback générique car ni le LLM cloud (budget dépassé, voir #2) ni le mapping heuristique frontend ne mappait France→europe. Fix : CONTINENT_KEYWORDS enrichi avec ~40 pays courants (France/Espagne/Italie/Maroc/Japon/Chine/USA/Brésil/etc.) → continent FR+EN. (2) Bug UI : kid-llm-pill affichait encore "Mode magique" alors que budget Anthropic dépassé → fallback local. Fix : sur `cloud_budget_exceeded` SSE event ET sur catch fetch failure handleUserUtterance → force pastille kid + llm-mode-pill en "Mode normal" / "🆓 Local". UI cohérente avec réalité. // v0.8.19 SPRINT H5 — RÉGRESSION fix "carte du monde / carte de la France" (rapport author 17/05 #4) : ma désambiguïsation Sprint H/H2 ("Terre/Lune/Soleil = TOUJOURS focus_planet, JAMAIS focus_continent") rendait Claude trop prudent → refusait d'afficher la mappemonde quand contexte géo. Fix v0.8.19 : (1) prompt safety.py ajoute mapping PAYS→CONTINENT explicite (France→europe, Japon→asia, USA→americas, etc.) + clarif "carte du monde / mappemonde / globe / planisphère" → focus_continent par défaut europe. (2) Règle désambiguïsation Terre relaxée : Terre/Lune/Soleil sans contexte géo = focus_planet, AVEC contexte ("carte de la Terre", "globe", "pays sur Terre") = focus_continent. (3) Tool description focus_continent enrichie même mapping. Exemples CORRECT/INTERDIT ajoutés FR+EN. // v0.8.18 SPRINT H4 — fix collision world scene-back-btn vs mic-indicator (audit algo 17/05 a révélé overlap 149×29 que l'inspection visuelle Sprint H2 avait manqué). CSS étendu : body.has-scene-cosmos ET body.has-scene-world appliquent TOP-LEFT-ROW2 pour scene-back-btn (cohérence cross-scènes iframe). // v0.8.17 SPRINT H3 HOTFIX BUG "Space marche 1 fois puis bloqué" en cosmos/world (rapport author 17/05 #3). Cause racine : v0.8.16 dispatchait synthetic KeyboardEvent sur document → e.target=document → handler keydown ligne 1289 appelait e.target.matches('input,textarea,select') MAIS Document n'hérite PAS d'Element donc PAS de méthode matches → TypeError silencieux → handler crash → _micKeyHeld pas reset → 2e Space bloqué. Fix v0.8.17 : (1) dispatch sur document.body (qui a .matches), (2) defensive check `e.target && typeof e.target.matches === 'function'` dans handler keydown. Double sécurité. // v0.8.16 SPRINT H2 HOTFIX RAPPORT QUANG 17/05 (mea culpa) — (1) mic-indicator REMIS top en cosmos (top:62 sous cosmos-toolbar) car bottom-center cosmos = OCCUPÉ par #controls cosmos.html → collision avec "Appuie pour parler". v0.8.2 avait déplacé bottom sans tester la collision interne cosmos. Politique cohérente UX cross-scènes : mic TOUJOURS top-center (légèrement décalé en cosmos). (2) BUG SPACE BARRE INACTIVE EN COSMOS/WORLD : iframes capturaient keydown → parent ne recevait jamais Space → mic mort. Fix : cosmos.html + world.html relayent Space via window.parent.__forwardSpaceFromIframe (+ postMessage fallback cross-origin). Parent expose helper + écoute message. La grille projeteduc_ui_zones.md mise à jour avec politique mic corrigée + relay key iframe→parent. // v0.8.15 SPRINT H FIX COLLISION UI + INTENT MATCHING COSMOS-OUVERT (rapport author 17/05) — (1) CSS body.has-scene-cosmos .scene-back-btn → top-right au lieu de top-center qui collisionnait avec #cosmos-toolbar (RESET VIEW/SOLEIL/ISS LIVE). World scene inchangée (déjà géré v0.7.0 title bas-gauche). (2) safety.py SYSTEM_PROMPT_FR+EN clarifie "objet déjà affiché" = MÊME planète focusée AVANT, PAS "scène cosmos ouverte". Ajout exemple INTERDIT explicite "scène cosmos ouverte (galaxie) + enfant dit 'Maintenant montre la Terre' → réponse text-only" → "CORRECT = focus_planet(earth) IMMÉDIAT peu importe que cosmos soit ouvert". Cas reporté par author sur cloud Anthropic Claude (Qwen local OK depuis v0.8.11). // v0.8.14 SPRINT E COSMÉTIQUES — favicon.ico + assets/icon-{192,512}.png générés via PIL depuis scripts/projeteduc.ico (LANCZOS resize), <link rel="icon"> + <link rel="apple-touch-icon"> ajoutés au head, manifest.json paths corrigés /assets → /src/assets, SW STATIC_ASSETS étendu pour pré-cacher ces 3 fichiers. Fix 404 favicon/icon-192/icon-512. Avatar Y-offset reporté V1.1 (cosmétique mineur, risque rég sur cadrage TalkingHead). // v0.8.13 SPRINT C MODÉRATION OUTPUT POST-LLM ENRICHIE — banlist regex étendue (automutilation/alcool/drogues additionnelles/vie privée enfant/liens externes phishing) + anti-obfuscation _normalize_for_safety_check qui défait ponctuation/espaces intercalés ("k*ill", "t.u.e.r", "s u i c i d e") AVANT test banlist. Filtre côté backend dans filter_output (safety.py) appelé avant TTS. Réponse banlist match → FALLBACK_REFUSAL_FR/EN "Pour ça, demande à un parent". Risque Kimi vote 3-LLM 17/05 mitigé : Qwen 7B hallucinations + canal vocal TTS = autorité anthropomorphique amplifiée. LLM judge V1.1 (latence +1-2s reportée). // v0.8.12 SPRINT B FIX MIC PERMISSION DENIED UX — startMic catch enrichi avec showMicErrorUX(err) qui détecte NotAllowedError/SecurityError/NotFoundError, affiche message i18n via setStatus + bulle Aria via window.__transcript?.pushAssistant + ouvre auto le clavier kid (body.kid-keyboard-visible + focus kid-chat-input). 3 clés i18n ui.errors.{mic_denied,mic_notfound,mic_generic} ajoutées dans 6 langues (fr/en/es/pt/de/it). window.__showMicErrorUX exposé pour harness. Avant : enfant ne comprenait pas le silence après refus mic, app silencieusement bloquée. Couvre 30-40% des sessions grand public selon vote 3-LLM DeepSeek/Kimi. // v0.8.11 SPRINT A FIX INTENT MATCHING "Montre/Affiche/Voir X" → focus_planet/focus_continent OBLIGATOIRE (system prompt FR+EN + descriptions tools renforcés). Anomalie inverse "Zoome sur la Terre" → focus_continent(europe) confusion fixée via désambiguïsation Terre/Lune/Soleil. Bug provider-spécifique Claude (Qwen local OK) confirmé par harness test_intent_matching_montre.py 17/05. Cause = SYSTEM_PROMPT (safety.py:56) permissif "Tu peux appeler" → renforcé en "Tu DOIS appeler" + descriptions tools (memory_facts.py:360-393) enrichies avec verbes déclencheurs explicites. Backups .bak-v0810 conservés. // v0.8.10 FIX LAUNCHER + SELF-HEAL SW. Cause root du "fix v0.8.9 ne marche pas chez author" (log 17:33): launcher PS1 lignes 69+88 testait Test-Port9100 et skip relance serve.py si port répondait. author avait un Python global lancé hors-script écoutant 9100 -> orphan match regex 'projeteduc.*serve.py' OK mais Test-Port après kill voyait encore occupé (process zombie en mourir) OU autre cas -> $alreadyRunning=$true -> serve.py jamais relancé -> ancien code Python en mémoire -> bug tool_use_id="auto" v0.8.8 persistait malgré HTML v0.8.9. Fix 2 fronts : (1) launcher-projeteduc.ps1 FORCE kill orphans + kill PID owner port 9100 (filet sécurité hors-regex) + supprime check single-instance (toujours relance fraîche), (2) index.html ajoute self-heal SW (compare POC_VERSION vs localStorage projeteduc.version.last_seen, force reg.update() + reload une seule fois si décalage, + listener controllerchange pour reload quand nouveau SW prend le contrôle), (3) sw.js écoute message SKIP_WAITING client pour activate immédiat. // v0.8.9 FIX BUG CRITIQUE tool_use_id="auto" → HTTP 400 Anthropic (log author 16/05 16:56). Pipeline tool-use cassait dès 2e tour de conversation en mode cloud : assistant message envoyé en format Ollama (tool_calls[].function) au lieu de blocks Anthropic [{type:tool_use,id,name,input}] + tool message sans tool_use_id propagé. Fallback v0.8.8 utilisait id="auto" qui ne matchait pas → API rejette → fallback heuristique stupide "Je n'ai pas encore appris à répondre à ça…" affiché ALORS QUE le tableau noir montrait l'exo correct (2x+5=17). Fix 3 endroits : (1) serve.py ligne 874 capture ck.raw["id"] dans iter_tool_calls, (2) serve.py ligne 944 propage id dans tool_calls assistant + ligne 1023 tool_call_id dans tool message, (3) anthropic_provider.py refactor conversion assistant Ollama-style → blocks Anthropic mixtes (text + tool_use avec id), skip défensif tool message orphelin sans id. Test unit tests/test_v089_tool_use_id_fix.py 3/3 PASS (propagation id correct + assistant text-only non régressé + orphan skip sans fuite "auto"). // v0.8.8 RÉFACTO DRASTIQUE — Élimination COMPLÈTE du chiffrement AES-GCM/PBKDF2 cloud_keys.js (décision author 15/05 "j'avais activé la clé Anthropic, je me retrouve automatiquement en local gratuit"). Stockage CLAIR direct dans localStorage.projeteduc.cloud.persist.<provider>. setCloudKey(provider, key) sans mdp. Le mdp parent garde son rôle de gating drawer Settings (empêcher enfant de modifier) mais ne chiffre plus la clé. Trade-off accepté : app local-first, XSS marginal, drawer gated. Bouton "Activer cloud (session)" supprimé (inutile). Prompt migration legacy chiffré simplifié : pas de saisie mdp, juste notification "re-saisir clé via Settings" + bouton "Ouvrir Settings" qui auto-scroll vers section cloud. Validé harness test_v088_no_encryption.py 5/5 PASS (close-reopen 5× = pill ✨ Mode magique à chaque relance, zéro saisie). Bump SW v0.8.7→v0.8.8. // v0.8.7 FIX bug author persistant — auto-migration via prompt échoue silencieusement sur certains états storage (setItem persist throws en silence). Améliorations : (1) verify+log explicite setItem result (OK/WRITE_LOST/EXCEPTION) dans submit handler du prompt + drawer activate button (2) Nouveau bouton "🗑 Recréer la clé" dans le prompt migration : si auto-migration foire 2x, user clique → clearCloudKey + ouvre drawer settings → re-saisie clé fresh → setCloudKey v0.8.5+ crée persist proprement. Validé harness test_v087_retire_resaisir.py 1/1 PASS : flow clear+setCloudKey fresh fonctionne même sur état bugué (cipher pré-v0.8.5 + decrypt OperationError). Bump SW v0.8.6→v0.8.7. // v0.8.6 FIX v0.8.5 incomplet — author voit toujours "Local gratuit" après relance. Ajout debug : console.log explicite dans migrateLegacyCloudKeysIfNeeded + 2e retry à 5s + API publiques window.__migrateCloudKey(pwd) (F12 manual migration) + window.__cloudDebugState() (status complet). Force le prompt + fallback défensif dans drawer "Activer cloud session" qui crée le persist explicitement. // v0.8.5 FIX clé cloud perdue au relancement (bug rapporté author 15/05 "j'avais activé la clé Anthropic, je me retrouve automatiquement en local gratuit"). Cause : sessionStorage seul cache → vidé au close browser → getActiveProvider() retourne null → fallback local. Fix : nouvelle clé localStorage `projeteduc.cloud.persist.<provider>` (en clair) ajoutée par setCloudKey + auto-restore au boot via restorePersistedKeys() exposée window.__cloudKeys. Clé chiffrée AES-GCM préservée (backup sécurité). clearCloudKey nettoie aussi la persist. Trade-off : clé en clair localStorage (risque XSS minime app local-first PC familial). V1 release publique = ajouter checkbox "Sécurité forte (mdp à chaque session)" opt-out. Validé harness test_v084_cloud_key_persist.py 3/3 PASS (set+restore+clear). Bump SW v0.8.4→v0.8.5. // v0.8.4 FIX FLOW E2E kid-chat (suite test "ça a généré un texte aléatoire") — bulle USER "TOI: <texte>" maintenant poussée dans transcript avant handleUserUtterance (pattern STT manquait sur soumission clavier, flow silencieux côté UI alors que /api/chat répondait bien 200). Ajout flag body.has-pip dans avatar_container.toPiP()/toFullscreen() (manquait → CSS body.has-pip #kid-chat bottom:22% ne s'appliquait pas en cosmos/world). Harness E2E exhaustif test_v084_kid_chat_full.py 9/10 PASS (S1 click ➤, S2 Enter, S3 chaining LLM contexte, S4 toggle persist, S5 ➤ disabled si vide, S6 long 130 chars, S7 locale EN, S8 cosmos PiP position, S9 reload state, S10 console errors). Validation user-réelle confirmée : screenshot v084_full/S1_response.png affiche bulle TOI cyan + bulle ARIA blanche "Salut !..." + avatar bouche entrouverte. Test cosmos S6 révèle comportement émergent positif : LLM appelle focus_planet(mars) sur question astro → switch scène cosmos auto. Bump CACHE_VERSION SW v0.8.3→v0.8.4. // v0.8.3 FIX SUITE QUANG inspection visuelle 15/05 — 4 nouveaux items + raccourci dev. (#11) bouton ⌨️ clavier kid : remplacé say-panel dev par #kid-chat dédié (input enfant 17px + bouton ➤ rond 44px gradient cyan/violet, soumet via window.__handleUtterance vers LLM, placeholder i18n "Pose ta question…" 6 langues, decalé bottom 22% en mode PiP cosmos/world). (#13) Cosmos branding tech "INITIALISATION COSMOS POC V2.7.0" + hud-version + hud-mode + hud-tip cachés (display:none, DOM préservé pour legacy) + texte loading "🚀 On part dans l'espace…" + title "Voyage dans l'espace". (#14) Mic indicator vocab enfant : "Espace pour parler" → "Appuie pour parler" / "Press to talk" / "Pulsa para hablar" / "Toca para falar" / "Zum Sprechen tippen" / "Tocca per parlare". + Raccourci ProjetEduc-Dev.lnk créé sur Bureau (scripts/launch-projeteduc-dev.{ps1,vbs} + install-shortcut-dev.ps1) qui ouvre avec URL ?devmode=1 + profil browser séparé .local/browser-profile-dev. + Règle mémoire `feedback_projeteduc_test_live_harness_systematique.md` enrichie : inspection visuelle Read multimodal de chaque screenshot OBLIGATOIRE après harness (DOM textContent match ≠ rendu visuel correct, incident méthodo 15/05 v0.8.2). Bump CACHE_VERSION SW v0.8.2→v0.8.3. // v0.8.2 SPRINT BACKLOG QUANG 15/05 (debug + brainstorm tranquille avant V1) — 7 items livrés : (#2) fix double emoji 🎭🎭/🌿🌿 sur #kid-avatar-btn et #kid-llm-pill (HTML span emoji retirés, source de vérité = i18n value qui contient déjà l'emoji) ; (#5) label bouton "Créer" du modal profil (était "Prénom du nouveau profil :" - dette i18n v0.7.12 où data-i18n="ui.profile.create_prompt" copié du label input) → ajout clé ui.profile.create_btn dans 6 bundles + ui.profile.create_modal_title pour le h2 + ui.profile.dob_age_ok / dob_age_out_of_range ; (#6) message DOB hors 0-18 explicite ("⚠️ L'âge doit être entre 0 et 18 ans" couleur ambre, plus le cryptique ⚠ 0-18) + clamp auto si user tape date hors min/max manuellement ; (#3+#4) mode dev VERROUILLÉ par défaut + boot toujours kid - bypass UNIQUEMENT via URL `?devmode=1` (raccourci dev séparé), card "Mode dev" cachée du drawer sinon ; (#7) anti-collision zone TOP-CENTER : body.has-scene-<name> émis par scene_manager.switchTo + CSS body.has-scene-cosmos #mic-indicator { top:auto; bottom:22px } pour libérer la zone occupée par cosmos-toolbar (RESET VIEW/SOLEIL/etc.) ; (#1) bouton ⌨️ toggle saisie clavier mode kid (top-left, gated visible mode kid, persisté localStorage, toggle classe body.kid-keyboard-visible qui rend visible #say-panel stylé enfant-friendly bottom-center, auto-focus input à l'ouverture) + clés i18n ui.kid.btn_keyboard + tooltip dans 6 bundles. Bump CACHE_VERSION SW v0.8.1→v0.8.2 pour servir le fix au prochain reload. + 2 fichiers mémoire structurants créés : feedback_projeteduc_test_live_harness_systematique.md (author doit plus me rappeler le test live à chaque session) + projeteduc_ui_zones.md (grille zones réservées + philosophie UX enfant-first 12 règles d'or). // v0.8.1 HOTFIX onboarding — fix ReferenceError "STEPS is not defined" dans onboarding.js next() (dette refacto v0.7.12 où STEPS → STEPS_META, ligne 145 oubliée). Bouton "Suivant" bloqué silencieusement (console error capturé par handler addEventListener). Bump CACHE_VERSION SW v0.7.10→v0.8.1 pour forcer cleanup cache et servir le fix au prochain reload. + Raccourci Bureau immersif scripts/launch-projeteduc.{ps1,vbs} + scripts/install-shortcut.ps1 (pattern Jarvis adapté : Edge/Chrome --app=URL --start-fullscreen + profil isolé .local/browser-profile, kill orphelins + single-instance port 9100, serve.py via venv HALO obligatoire). // v0.8.0 SPRINT CONFORMITÉ COPPA/GDPR-K — DOB enfant optionnelle au boot avec consentement parental vérifiable (modal dédiée, mdp parent requis si défini, log audit timestamp/locale/version). Mention RGPD dans onboarding step 3. Page Privacy & RGPD dans drawer About. Module src/lib/consent_log.js (record/list/hasConsent/purge pour droit à l'oubli). 13 nouvelles clés i18n × 6 langues. // v0.7.13  // i18n COMPLET FULL APP — drawer + kid HUD + onboarding + cloud pastille + parent lock + screen time tous traduits dans les 6 langues (fr/en/es/pt/de/it). 222 clés. 85/85 tests visuels Playwright verts. Bug CSS tab actif fixé. // v0.7.12 i18n COMPLET 6 LANGUES (mandat 15/05) — fr/en/es/pt/de/it bundles 205 clés chacun, Piper voix téléchargées (pt-faber/de-thorsten/it-paola), settings_drawer.js refactor data-i18n + listener locale.changed avec rebuild dynamique des cards (mode/a11y/lang/mic). Système data-i18n / data-i18n-placeholder / data-i18n-title / data-i18n-html applique t(key) à chaque locale.changed. Sélecteur langue dans drawer (6 cards FR/EN/ES/PT/DE/IT). + v0.7.11 émotions enrichies (9 moods) + langue→drawer + markdown TTS strip (29 cas) + ÉMOTIONS AVATAR ENRICHIES (vote 3-LLM 15/05) — 9 moods détectés (celebrating/amazed/proud/encouraging/playful/curious/thoughtful/empathetic/confused) → mapping vers 7 moods TalkingHead natifs (love/happy/sad/fear/neutral). Pipeline détection multi-niveau (Stratégie D) : 2 indices concordants OU 1 tool_result requis → applyMoodOnAvatar. Hystérésis 3s anti-flicker. Lock pendant TTS (tts.start/tts.end). Reset auto à neutral 3s après tts.end. Mode TSA = bypass total (charge sensorielle) : pas de setMood, pas de bulles 2D. window.__projeteduc_mood exposé pour harness Playwright. Plan détaillé : memory/projeteduc_emotions_design_3llm_vote.md.
+    let settings = null;
+    let profiles = null;
+
+    // Volume TTS persisté (0.0 - 2.0, défaut 1.0 = 100%)
+    let currentVolume = 1.0;
+    try {
+      const v = parseFloat(localStorage.getItem('projeteduc.volume.tts'));
+      if (!Number.isNaN(v)) currentVolume = Math.max(0, Math.min(2, v));
+    } catch (e) {}
+    let head = null;
+    let avatars = [];
+    let currentAvatar = null;
+    let currentVoice = "fr-siwis";
+    let avatarContainer = null;
+    let sceneManager = null;
+
+    const logBox = () => document.getElementById('log');
+    function log(msg, kind = 'info') {
+      const line = `[${new Date().toISOString().slice(11,23)}] ${msg}`;
+      console.log(`[POC:${kind}] ${line}`);
+      // Toujours pousser au SettingsDrawer (drawer caché)
+      if (settings) settings.pushLog(msg, kind);
+      // Logbox legacy (caché en mode kid via CSS body.ui-kid)
+      const lb = logBox();
+      if (lb) {
+        const el = document.createElement('div');
+        el.className = 'log-line log-' + kind;
+        el.textContent = line;
+        lb.appendChild(el);
+        lb.scrollTop = lb.scrollHeight;
+        while (lb.children.length > 80) lb.removeChild(lb.firstChild);
+      }
+    }
+    function setStatus(s) {
+      const el = document.getElementById('status');
+      if (el) el.textContent = s;
+    }
+    window.__POC_STATUS = { ready: false, avatarLoaded: false, currentAvatar: null, currentScene: null, locale: 'fr', errors: [] };
+
+    // ── Avatars ──
+    async function loadAvatarList() {
+      try {
+        const r = await fetch('/api/avatars');
+        const j = await r.json();
+        avatars = j.avatars;
+        window.__avatars = avatars; // exposé pour drawer parent (preferred avatar grid)
+        log(`/api/avatars → ${avatars.length} persos`, 'ok');
+        renderPersonaGrid();
+      } catch (e) {
+        log('loadAvatarList err: ' + e.message, 'err');
+      }
+    }
+
+    // Helper : retourne le prénom affiché d'un avatar (override localStorage > defaultName)
+    function avatarDisplayName(key) {
+      try {
+        const overrides = JSON.parse(localStorage.getItem('projeteduc.avatarNames') || '{}');
+        if (overrides[key]) return overrides[key];
+      } catch (e) {}
+      const a = avatars.find(x => x.key === key);
+      return a?.defaultName || key;
+    }
+    window.__avatarName = avatarDisplayName;
+    function setAvatarName(key, name) {
+      try {
+        const overrides = JSON.parse(localStorage.getItem('projeteduc.avatarNames') || '{}');
+        overrides[key] = String(name).trim().slice(0, 24);
+        localStorage.setItem('projeteduc.avatarNames', JSON.stringify(overrides));
+      } catch (e) {}
+      renderPersonaGrid();
+    }
+    window.__setAvatarName = setAvatarName;
+
+    function renderPersonaGrid() {
+      const grid = document.getElementById('persona-grid');
+      grid.innerHTML = '';
+      avatars.forEach(a => {
+        const card = document.createElement('div');
+        card.className = 'persona-card' + (currentAvatar === a.key ? ' active' : '');
+        const displayName = avatarDisplayName(a.key);
+        card.innerHTML = `<div class="name">${a.gender === 'F' ? '♀' : '♂'} ${displayName}</div><div class="meta">${a.key} · ${a.voice}</div>`;
+        card.title = 'Click pour activer · double-click pour renommer';
+        card.addEventListener('click', () => switchAvatar(a.key));
+        card.addEventListener('dblclick', (e) => {
+          e.preventDefault();
+          const newName = prompt('Nouveau prénom pour cet avatar :', displayName);
+          if (newName && newName.trim()) setAvatarName(a.key, newName.trim());
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    async function switchAvatar(key) {
+      // v0.5.9 — permission guard mode kid (le dev a toujours accès)
+      if (!Permissions.can('change-avatar')) {
+        Permissions.showDeniedMessage();
+        return;
+      }
+      const a = avatars.find(x => x.key === key);
+      if (!a) return;
+      if (currentAvatar === key) { log(`avatar ${key} déjà actif`, 'info'); return; }
+      if (key === 'vroid') {
+        log('vroid.glb désactivé (Meshopt non supporté)', 'warn');
+        return;
+      }
+      log(`switchAvatar → ${key} (${a.voice})`, 'info');
+      setStatus(t('ui.status.loading_avatar', { key }));
+      try {
+        // Lipsync module selon locale active (scalable via i18n bundle)
+        const lipsyncMod = i18n.get('lipsyncModule') || i18n.locale || 'fr';
+        await head.showAvatar({
+          url: a.url,
+          body: a.gender,
+          avatarMood: 'happy',
+          lipsyncLang: lipsyncMod
+        });
+        currentAvatar = key;
+        // Voix : defaultVoice de la locale active (i18n JSON) sinon voix persona FR
+        const localeDefaultVoice = i18n.get('defaultVoice');
+        currentVoice = localeDefaultVoice || a.voice;
+        window.__POC_STATUS.currentAvatar = key;
+        log(`avatar ${key} chargé (voice=${currentVoice})`, 'ok');
+        setStatus(t('ui.status.ready', { key }));
+        renderPersonaGrid();
+        localStorage.setItem('poc.avatar', key);
+        // v0.5.6 — notify slider speed pour resync sur l'avatar nouvellement actif
+        bus.emit('avatar.switched', { key, voice: currentVoice });
+      } catch (e) {
+        log('switchAvatar err: ' + e.message, 'err');
+        setStatus('échec chargement');
+      }
+    }
+
+    // ── TTS + barge-in ──
+    // v0.5.1 (author demande 15/05) : barge-in = interrompre Aria pendant qu'elle parle
+    // via Espace OU clic mic → coupe l'audio + lance immédiatement nouvelle écoute.
+    let _isSpeaking = false;
+    let _speakEndTimeout = null;
+    window.__isSpeaking = () => _isSpeaking;
+    window.__stopSpeaking = function stopSpeaking(reason = 'user') {
+      if (!_isSpeaking) return false;
+      try {
+        // Coupe l'audio TalkingHead :
+        //  1. API stopSpeaking() native si dispo (TalkingHead@1.7 expose stopSpeaking())
+        //  2. Sinon suspend() de l'AudioContext (resume au prochain decodeAudioData)
+        if (head) {
+          try {
+            if (typeof head.stopSpeaking === 'function') {
+              head.stopSpeaking();
+              log('TalkingHead.stopSpeaking() appelé', 'info');
+            } else if (head.audioCtx && head.audioCtx.state === 'running') {
+              head.audioCtx.suspend().then(() => head.audioCtx.resume()).catch(() => {});
+              log('AudioContext suspend+resume (cut audio)', 'info');
+            }
+          } catch (e) { log('stopSpeaking warn: ' + e.message, 'warn'); }
+        }
+        if (_speakEndTimeout) { clearTimeout(_speakEndTimeout); _speakEndTimeout = null; }
+        _isSpeaking = false;
+        document.getElementById('btn-say').disabled = false;
+        setStatus(t('ui.status.ready', { key: currentAvatar }));
+        bus.emit('tts.end');
+        bus.emit('tts.interrupted', { reason });
+        log(`TTS interrompu (${reason})`, 'info');
+        return true;
+      } catch (e) {
+        log('stopSpeaking err: ' + e.message, 'err');
+        return false;
+      }
+    };
+
+    // v0.7.11 — Strip Markdown + formatting pour le TTS (bug log 15/05 : Piper prononce
+    // littéralement la syntaxe markdown "astérisque astérisque..."). Couvre tous les cas.
+    function stripMarkdownForSpeech(s) {
+      if (!s) return '';
+      let out = String(s);
+
+      // 1. Blocs de code triple-back (multiline) → vidés
+      out = out.replace(/```[\s\S]*?```/g, ' ');
+      out = out.replace(/~~~[\s\S]*?~~~/g, ' ');
+
+      // 2. Inline code `code`
+      out = out.replace(/`([^`]+)`/g, '$1');
+
+      // 3. Images ![alt](url) → alt
+      out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+
+      // 4. Liens [text](url) → text. Aussi [text][ref] et auto-links <url>
+      out = out.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+      out = out.replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1');
+      out = out.replace(/<(https?:\/\/[^>]+)>/g, ' ');
+
+      // 5. URLs nues → retirées (Piper prononcerait h-t-t-p-s)
+      out = out.replace(/https?:\/\/\S+/g, ' ');
+
+      // 6. Bold/italic — ordre : long avant court (** avant *)
+      out = out.replace(/\*\*\*([^*]+)\*\*\*/g, '$1');    // ***bold-italic***
+      out = out.replace(/___([^_]+)___/g, '$1');           // ___bold-italic___
+      out = out.replace(/\*\*([^*]+)\*\*/g, '$1');         // **bold**
+      out = out.replace(/__([^_]+)__/g, '$1');             // __bold__
+      out = out.replace(/(?<!\w)\*([^*\n]+)\*(?!\w)/g, '$1'); // *italic* (pas dans mot)
+      out = out.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, '$1');   // _italic_ (pas dans snake_case)
+
+      // 7. Strike-through ~~text~~
+      out = out.replace(/~~([^~]+)~~/g, '$1');
+
+      // 8. Headers (en début de ligne, # à ######)
+      out = out.replace(/^\s{0,3}#{1,6}\s+/gm, '');
+
+      // 9. Blockquotes (multiples > au début)
+      out = out.replace(/^\s{0,3}>+\s?/gm, '');
+
+      // 10. Listes (bullets - * +, numérotées 1. 2.)
+      out = out.replace(/^\s*[-*+]\s+/gm, '');
+      out = out.replace(/^\s*\d+\.\s+/gm, '');
+      // Listes tâches [x] / [ ]
+      out = out.replace(/^\s*[-*+]\s*\[[ xX]\]\s+/gm, '');
+
+      // 11. Tables markdown : ligne de séparateurs |---|---|
+      out = out.replace(/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/gm, '');
+      // Pipes restants → espaces (préserve le contenu des cellules)
+      out = out.replace(/\s*\|\s*/g, ' ');
+
+      // 12. HTML tags simples <b>...</b> → contenu, <br> → newline
+      out = out.replace(/<br\s*\/?>/gi, '\n');
+      out = out.replace(/<\/?(b|strong|i|em|u|s|del|mark|code|span|p|div|h[1-6])\b[^>]*>/gi, '');
+
+      // 13. Backslash-escaped specials \* \_ \# \[ \] → caractère seul
+      out = out.replace(/\\([*_#\[\]()`~>])/g, '$1');
+
+      // 14. Horizontal rules --- ___ ***
+      out = out.replace(/^\s*([-*_])\1{2,}\s*$/gm, '');
+
+      // 15. Footnotes [^1]
+      out = out.replace(/\[\^[^\]]+\]/g, '');
+
+      // 16. Ponctuation excessive (Piper hésite sur !!! ou ???)
+      out = out.replace(/([!?.])\1{2,}/g, '$1$1');
+
+      // 17. Caractères techniques résiduels rarement prononçables
+      out = out.replace(/[{}<>]/g, ' ');
+
+      // 18. Trim espaces multiples + lignes vides
+      out = out.replace(/[ \t]+/g, ' ');
+      out = out.replace(/\n{3,}/g, '\n\n');
+      out = out.replace(/^\s+|\s+$/g, '');
+      return out;
+    }
+    if (typeof window !== 'undefined') window.__stripMarkdownForSpeech = stripMarkdownForSpeech;
+
+    async function speak(text) {
+      if (!text || !text.trim()) { log('texte vide', 'warn'); return; }
+      try {
+        // v0.7.11 — strip markdown AVANT envoi TTS + bulle transcript (sinon Piper prononce les *)
+        const cleanText = stripMarkdownForSpeech(text);
+        if (cleanText !== text) log(`[tts] markdown strippé (${text.length}→${cleanText.length} chars)`, 'info');
+        if (!cleanText || !cleanText.trim()) { log('texte vide après strip markdown', 'warn'); return; }
+        // Si déjà en train de parler → coupe avant de recommencer
+        if (_isSpeaking) window.__stopSpeaking('replaced');
+        setStatus(t('ui.status.tts_generating'));
+        const btn = document.getElementById('btn-say');
+        btn.disabled = true;
+        const t0 = performance.now();
+        log(`POST /api/tts voice=${currentVoice} text="${cleanText}"`);  // log complet pour debug audit
+        // Bulle éphémère "Aria : ..." bas-centre (apparait dès qu'on commence à parler)
+        window.__transcript?.pushAria(cleanText);
+        // v0.5.6 — speed résolu via profil actif × avatar courant
+        const ttsSpeed = profiles?.getVoiceSpeed?.(currentAvatar) ?? 1.0;
+        // v0.7.5 — guard : skip /api/tts si texte vide ou sans caractère prononçable
+        const ttsTextCheck = cleanText.replace(/[^A-Za-zÀ-ÿ0-9]/g, '');
+        if (ttsTextCheck.length < 2) {
+          log(`speak skip: text trop court après cleanup ("${cleanText.slice(0,40)}")`, 'warn');
+          if (typeof onDone === 'function') onDone();
+          return;
+        }
+        const r = await fetch('/api/tts', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({text: cleanText, voice: currentVoice, volume: currentVolume, speed: ttsSpeed})
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+        const arr = await r.arrayBuffer();
+        log(`WAV ${arr.byteLength}b reçu en ${(performance.now()-t0).toFixed(0)}ms`, 'ok');
+        const buf = await head.audioCtx.decodeAudioData(arr);
+        log(`Décodé ${buf.duration.toFixed(2)}s @ ${buf.sampleRate}Hz`, 'ok');
+
+        const words = text.split(/\s+/).filter(Boolean);
+        const dur = buf.duration * 1000;
+        const per = dur / words.length;
+        const wtimes = words.map((_, i) => i * per);
+        const wdurations = words.map(() => per * 0.9);
+
+        bus.emit('tts.start', { text, durationMs: dur });
+        _isSpeaking = true;
+        head.speakAudio({ audio: buf, words, wtimes, wdurations });
+        setStatus(t('ui.status.speaking'));
+        _speakEndTimeout = setTimeout(() => {
+          _speakEndTimeout = null;
+          _isSpeaking = false;
+          btn.disabled = false;
+          setStatus(t('ui.status.ready', { key: currentAvatar }));
+          bus.emit('tts.end');
+        }, buf.duration * 1000 + 500);
+      } catch (e) {
+        _isSpeaking = false;
+        log('speak err: ' + e.message, 'err');
+        setStatus('échec TTS');
+        document.getElementById('btn-say').disabled = false;
+      }
+    }
+    // Expose speak globalement pour permettre a un harness externe (friday-vs-educ-harness)
+    // de declencher l'avatar avec lip-sync + voix profilee + bulle Aria sans repasser par le LLM.
+    // Inerte si rien ne l'appelle.
+    if (typeof window !== 'undefined') window.__speak = speak;
+
+    // v0.1.12 harness — Expose les credentials cloud du profile actif pour permettre au
+    // harness friday-vs-educ d'envoyer les requetes /api/chat en mode cloud (sinon le
+    // harness retombe sur local Qwen alors que l'UI ProjetEduc affiche "magique").
+    // Retourne null si aucun provider actif ou si la cle n'est pas en cache (deverrouillee).
+    // Inerte standalone : ProjetEduc n'utilise PAS cette fonction lui-meme.
+    if (typeof window !== 'undefined') {
+      window.__getActiveCloudCreds = async function() {
+        try {
+          const CK = await import('./lib/cloud_keys.js');
+          const active = CK.getActiveProvider && CK.getActiveProvider();
+          if (!active) return null;
+          const key = CK.getCachedKey && CK.getCachedKey(active);
+          if (!key) return null;
+          const activeProfile = (window.__profiles && window.__profiles.active) || null;
+          return {
+            cloud_api_key: key,
+            cloud_provider: active,
+            cloud_budget: (activeProfile && activeProfile.cloudBudget) || null
+          };
+        } catch (e) {
+          console.warn('[harness-creds] getActiveCloudCreds err:', e);
+          return null;
+        }
+      };
+    }
+
+    // ── Scenes ──
+    function setupScenes() {
+      // Phase 2 — Cosmos = vraie scène iframe (port Jarvis cosmos POC v1.0)
+      const cosmosScene = new IFrameScene('cosmos', '/src/scenes/cosmos.html', { avatarPiPCorner: 'bottom-right', keepWarm: true });
+      sceneManager.register(cosmosScene);
+      window.__cosmosScene = cosmosScene; // debug
+      bus.on('scene.ready', (d) => {
+        if (d.scene === 'cosmos') {
+          log(`🌌 cosmos prêt — ${d.tools.length} tools : ${d.tools.slice(0,6).join(', ')}…`, 'ok');
+        }
+      });
+      // Phase 6+ placeholders en attendant
+      // Phase 6 — Carte du monde stylisée jeune public (NEW v0.0.14)
+      // PiP bottom-left pour éviter overlap avec persona-panel en mode dev (top-right)
+      sceneManager.register(new IFrameScene('world', '/src/scenes/world.html', { avatarPiPCorner: 'bottom-left', keepWarm: true }));
+      sceneManager.register(new PlaceholderScene('maths',  '🔢 Atelier maths (Phase 6)',     { avatarPiPCorner: 'bottom-left' }));
+      sceneManager.register(new PlaceholderScene('history','📜 Frise histoire (Phase 6)',     { avatarPiPCorner: 'top-left' }));
+      renderSceneList();
+    }
+
+    function renderSceneList() {
+      const list = document.getElementById('scene-list');
+      list.innerHTML = '';
+      const all = [
+        { key: 'avatar', label: t('ui.scenes.avatar') },
+        { key: 'cosmos', label: t('ui.scenes.cosmos') },
+        { key: 'world',  label: t('ui.scenes.world') },
+        { key: 'maths',  label: t('ui.scenes.maths') },
+        { key: 'history',label: t('ui.scenes.history') },
+      ];
+      all.forEach(s => {
+        const b = document.createElement('button');
+        b.className = 'scene-btn' + (sceneManager.current === s.key ? ' active' : '');
+        b.textContent = s.label;
+        b.addEventListener('click', async () => {
+          await sceneManager.switchTo(s.key);
+          renderSceneList();
+        });
+        list.appendChild(b);
+      });
+    }
+
+    // ── Bootstrap ──
+    async function bootstrap() {
+      // Settings drawer monté en premier pour capturer tous les logs dès le boot
+      // v0.7.10 — IMPORTANT : profile manager AVANT settings drawer.
+      // Le drawer lit window.__profiles?.active?.cloudBudget / screenTimeLimit / voiceSpeeds
+      // à l'initialisation. Si l'ordre est inversé, les UI rehydrate à vide après reload
+      // (bug persistance budget reporté par author 14/05 22:48).
+      profiles = mountProfileManager();
+      settings = mountSettingsDrawer();
+      window.profiles = profiles;  // exposé pour harness test_llm.py
+      window.__settingsDrawer = settings;  // v0.8.2 — exposé pour harnesses (open/close/setUIMode)
+      // v0.5.9 — Avatar carrousel monté tôt + tap sur le canvas avatar 3D l'ouvre en mode kid
+      const avatarCarousel = mountAvatarCarousel({
+        getAvatars: () => avatars,
+        getCurrent: () => currentAvatar,
+        onSelect: (key) => switchAvatar(key),
+      });
+      // v0.7.4 — Sprint 5B : démarre le tracker screen_time (no-op en mode dev)
+      ScreenTime.start();
+      // v0.7.6 — Sprint 6 : mount pastille cloud (visible si budget configuré)
+      mountCloudPastille();
+      // v0.7.9 — Sprint 6 : onboarding (auto-start si 1er lancement)
+      mountOnboarding();
+      // v0.7.9 — Hotkey dev : Ctrl+Shift+D toggle entre kid et dev
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+          e.preventDefault();
+          const cur = document.body.classList.contains('ui-kid') ? 'kid' : 'dev';
+          const next = cur === 'kid' ? 'dev' : 'kid';
+          settings?.setUIMode?.(next);
+          log(`🛠 hotkey Ctrl+Shift+D → mode ${next}`, 'info');
+        }
+      });
+      // v0.7.9 — Register service worker (PWA offline-first)
+      // v0.8.10 — Self-heal : si la version JS chargée ≠ version stockée localement,
+      // on sait qu'on a été servi par un ancien SW cache → on update + reload propre
+      // (évite à author de devoir Ctrl+Shift+R après chaque bump version).
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/src/sw.js').then(async (reg) => {
+          log(`✅ ServiceWorker registered (scope: ${reg.scope})`, 'ok');
+          try {
+            const seenKey = 'projeteduc.version.last_seen';
+            const lastSeen = localStorage.getItem(seenKey);
+            if (lastSeen && lastSeen !== POC_VERSION) {
+              // Version a changé entre 2 lancements → ancien SW peut encore servir l'ancien HTML.
+              // On force le browser à check le nouveau sw.js + on reload une fois pour activer.
+              log(`🔄 Version change détectée ${lastSeen} → ${POC_VERSION}, refresh SW…`, 'info');
+              await reg.update();
+              // Si un waiting SW existe (nouveau prêt mais pas actif) : skipWaiting + reload
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+              // Anti-boucle : on mémorise la version AVANT reload, sinon redirect infini
+              localStorage.setItem(seenKey, POC_VERSION);
+              // Reload une seule fois (flag de session pour bloquer la boucle si reload natif foire)
+              if (!sessionStorage.getItem('projeteduc.version.reloaded')) {
+                sessionStorage.setItem('projeteduc.version.reloaded', '1');
+                setTimeout(() => location.reload(), 200);
+                return;
+              }
+            }
+            localStorage.setItem(seenKey, POC_VERSION);
+            sessionStorage.removeItem('projeteduc.version.reloaded');
+          } catch (e) {
+            log(`⚠ self-heal SW error: ${e?.message || e}`, 'warn');
+          }
+        }, (err) => log(`⚠ ServiceWorker fail: ${err.message}`, 'warn'));
+        // Si un nouveau SW prend le contrôle pendant la session (skipWaiting+claim),
+        // on rafraichit immédiatement pour que le nouvel HTML soit servi.
+        let _swReloadOnce = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (_swReloadOnce) return;
+          _swReloadOnce = true;
+          log(`🔄 nouveau SW actif → reload pour servir la dernière version`, 'info');
+          location.reload();
+        });
+      }
+      // v0.6.4 — Sprint 3B : diagnostic initial (déclenché au changement de profil si DOB + pas done)
+      const diagnostic = mountDiagnostic();
+      bus.on('profile.created', (d) => {
+        // Auto-trigger pour les nouveaux profils créés avec DOB
+        if (d?.profile?.dob) {
+          setTimeout(() => diagnostic.start(d.profile), 800);
+        }
+      });
+      // v0.7.10 — Bouton "Choisir avatar" dédié (mode kid uniquement, si permission).
+      // Remplace l'ancien click-anywhere-on-avatar (demande user 14/05 22:34 : un bouton
+      // explicite, pas un click n'importe où sur l'écran).
+      const kidAvBtn = document.getElementById('kid-avatar-btn');
+      const refreshKidAvBtn = () => {
+        if (!kidAvBtn) return;
+        const allow = Permissions.can('change-avatar');
+        kidAvBtn.classList.toggle('show', allow);
+      };
+      kidAvBtn?.addEventListener('click', () => {
+        if (!Permissions.can('change-avatar')) { Permissions.showDeniedMessage(); return; }
+        avatarCarousel.open();
+      });
+      bus.on('parental.permission.changed', refreshKidAvBtn);
+      bus.on('profile.changed', refreshKidAvBtn);
+      refreshKidAvBtn();
+
+      // v0.8.2 — Toggle clavier mode kid (accessibilité, persisté localStorage)
+      // v0.8.3 — utilise #kid-chat dédié (vrai input enfant vers LLM, pas le say-panel dev)
+      const KID_KB_KEY = 'projeteduc.kid.keyboard_visible';
+      const kidKbBtn = document.getElementById('kid-keyboard-btn');
+      const kidChatInput = document.getElementById('kid-chat-input');
+      const kidChatSend = document.getElementById('kid-chat-send');
+
+      const applyKidKbState = () => {
+        const on = (() => { try { return localStorage.getItem(KID_KB_KEY) === '1'; } catch (_) { return false; } })();
+        document.body.classList.toggle('kid-keyboard-visible', on);
+        if (kidKbBtn) kidKbBtn.classList.toggle('active', on);
+      };
+      kidKbBtn?.addEventListener('click', () => {
+        const cur = document.body.classList.contains('kid-keyboard-visible');
+        const next = !cur;
+        try { localStorage.setItem(KID_KB_KEY, next ? '1' : '0'); } catch (_) {}
+        applyKidKbState();
+        if (next && kidChatInput) setTimeout(() => kidChatInput.focus(), 80);
+      });
+      applyKidKbState();
+
+      // v0.8.3 — Wire #kid-chat : Enter ou bouton ➤ envoie au LLM via window.__handleUtterance
+      // v0.8.3+ — Push bulle transcript "Toi" comme le pipeline STT (sinon flow silencieux côté UI)
+      const submitKidChat = () => {
+        if (!kidChatInput) return;
+        const txt = kidChatInput.value.trim();
+        if (txt.length < 1) return;
+        kidChatInput.value = '';
+        if (kidChatSend) kidChatSend.disabled = true;
+        // Push bulle utilisateur (feedback visuel immédiat — pattern identique au STT ligne 1440)
+        if (window.__transcript && typeof window.__transcript.pushUser === 'function') {
+          window.__transcript.pushUser(txt);
+        }
+        if (typeof window.__handleUtterance === 'function') {
+          window.__handleUtterance(txt);
+        }
+      };
+      kidChatInput?.addEventListener('input', () => {
+        if (kidChatSend) kidChatSend.disabled = kidChatInput.value.trim().length < 1;
+      });
+      kidChatInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          submitKidChat();
+        }
+      });
+      kidChatSend?.addEventListener('click', submitKidChat);
+
+      // v0.7.10 — Indicateur LLM mode visible IMMEDIATELY (avant le 1er chat call).
+      // Source : (1) sessionStorage cache (via CloudKeys.getActiveProvider) au boot,
+      // (2) custom event 'llm-mode-hint' dispatché par settings_drawer dès activation,
+      // (3) SSE 'meta' event du backend = source de vérité par chat call (déjà géré).
+      const refreshLLMPills = async () => {
+        try {
+          const CK = await import('./lib/cloud_keys.js');
+          const active = CK.getActiveProvider();
+          const mode = active ? `cloud:${active}` : 'local';
+          const isCloud = !!active;
+          const cloudLabel = active === 'anthropic' ? '☁ Anthropic'
+                          : active === 'openai'    ? '☁ OpenAI'
+                          : active === 'mistral'   ? '☁ Mistral'
+                          : '☁ Cloud';
+          // Badge HUD
+          const pill = document.getElementById('llm-mode-pill');
+          if (pill) {
+            pill.textContent = isCloud ? cloudLabel : '🆓 Local';
+            pill.style.background = isCloud ? 'linear-gradient(135deg,#7adfff,#5cb85c)' : 'rgba(255,255,255,0.12)';
+            pill.style.color = isCloud ? '#003' : '#aaa';
+          }
+          // Mini-pill kid mode — v0.8.2 i18n source de vérité (emoji inclus dans la value t(...))
+          window.__kidPillCloudActive = isCloud;
+          const kpill = document.getElementById('kid-llm-pill');
+          if (kpill) {
+            const tx = kpill.querySelector('.klp-text');
+            kpill.classList.toggle('cloud', isCloud);
+            if (tx) tx.textContent = t(isCloud ? 'ui.kid.mode_magic' : 'ui.kid.mode_normal');
+          }
+        } catch (_) {}
+      };
+      refreshLLMPills();
+      // Met à jour quand le drawer active/désactive cloud
+      window.addEventListener('llm-mode-hint', () => refreshLLMPills());
+      // NB : on retire volontairement le click-anywhere-on-#avatar. Le canvas 3D peut être
+      // libéré pour interaction futur (zoom/orbit kid-friendly) sans déclencher le carrousel.
+      // Auto-switch avatar préféré au changement de profil (si défini)
+      bus.on('profile.changed', (d) => {
+        const pref = d?.profile?.avatarKey;
+        if (pref && pref !== currentAvatar && avatars.find(a => a.key === pref)) {
+          switchAvatar(pref);
+        }
+        // v0.6.3 — Si c'est l'anniversaire du profil, l'avatar célèbre activement
+        try {
+          if (profiles?.isBirthdayToday?.()) {
+            setTimeout(() => bus.emit('avatar.amazed', { duration: 1800 }), 500);
+            setTimeout(() => bus.emit('avatar.celebrating', { duration: 3000 }), 1500);
+          }
+        } catch (_) {}
+        // v0.5.10 — auto-load volume défaut du profil (Mom/Dad règle pour chaque enfant)
+        const vol = profiles?.getVolumeDefault?.();
+        if (typeof vol === 'number' && Math.abs(vol - currentVolume) > 0.005) {
+          currentVolume = vol;
+          try { localStorage.setItem('projeteduc.volume.tts', String(currentVolume)); } catch (e) {}
+          const pct = Math.round(currentVolume * 100);
+          const vs = document.getElementById('vol-slider'); if (vs) { vs.value = pct; }
+          const vv = document.getElementById('vol-val'); if (vv) vv.textContent = pct + '%';
+          const ks = document.getElementById('kid-volume-slider'); if (ks) ks.value = pct;
+          const kv = document.getElementById('kid-volume-val'); if (kv) kv.textContent = pct + '%';
+          const kb = document.getElementById('kid-volume-btn');
+          if (kb) kb.textContent = (currentVolume < 0.05 ? '🔇' : currentVolume < 0.6 ? '🔉' : '🔊');
+        }
+      });
+      // Auto-bind du HUD <h1> sur POC_VERSION pour éviter le drift entre constante JS et label visible.
+      try {
+        const h1 = document.querySelector('#hud h1');
+        if (h1) {
+          h1.childNodes.forEach(n => {
+            if (n.nodeType === Node.TEXT_NODE && /ProjetEduc/.test(n.textContent)) {
+              n.textContent = ` 🎓 ProjetEduc v${POC_VERSION} `;
+            }
+          });
+        }
+        document.title = `ProjetEduc POC v${POC_VERSION}`;
+      } catch (_) {}
+      log(`ProjetEduc POC v${POC_VERSION} — bootstrap`);
+      log(`Profil actif : ${profiles.active?.name || '—'}`, 'ok');
+
+      // v0.7.10 — Indicateur micro permanent (push-to-talk visible)
+      const _micInd = document.getElementById('mic-indicator');
+      const _micLabel = _micInd?.querySelector('.mic-label');
+      const _showMicIdle = () => {
+        if (!_micInd) return;
+        _micInd.classList.remove('on');
+        _micInd.classList.add('visible');
+        window.__micIndicatorState = 'idle';
+        if (_micLabel) _micLabel.textContent = t('ui.kid.mic_idle');
+      };
+      bus.on('avatar.listening.start', () => {
+        if (!_micInd) return;
+        _micInd.classList.add('visible', 'on');
+        window.__micIndicatorState = 'listening';
+        if (_micLabel) _micLabel.textContent = t('ui.kid.mic_listening');
+      });
+      bus.on('avatar.listening.stop', () => {
+        if (!_micInd) return;
+        _micInd.classList.remove('on');
+        window.__micIndicatorState = 'received';
+        if (_micLabel) _micLabel.textContent = t('ui.kid.mic_received');
+        setTimeout(_showMicIdle, 900);
+      });
+      // Affiche en idle au boot (après init mic config)
+      setTimeout(_showMicIdle, 600);
+      // Réagir aux changements de profil (Phase 3 : injecter dans system prompt LLM)
+      bus.on('profile.changed', (d) => {
+        log(`👤 Profil → ${d.profile.name}`, 'info');
+      });
+      setStatus('init i18n…');
+      await i18n.init();
+      window.__POC_STATUS.locale = i18n.locale;
+      log(`i18n init OK (locale=${i18n.locale})`, 'ok');
+      applyI18nToHud();
+      setupLangPill();
+
+      setStatus(t('ui.status.init_th'));
+      try {
+        const node = document.getElementById('avatar');
+        head = new TalkingHead(node, {
+          lipsyncModules: ["fr", "en"],
+          cameraView: "upper",
+          ttsEndpoint: null
+        });
+        window.head = head;
+        log('TalkingHead instancié', 'ok');
+
+        // 1. AnimLayer doit être DANS le wrapper avatar (pour suivre le PiP)
+        mountAnimLayer(node);
+        // 1bis. Chalkboard — tableau pédagogique visuel manipulé par le LLM via tools
+        //       (NB : monté sur body pour rester visible même quand l'avatar passe en PiP)
+        mountChalkboard(document.body);
+        // 1ter. TranscriptCaption — bulles éphémères user+aria bas-centre (style Jarvis/Halo)
+        mountTranscriptCaption(document.body);
+        // 2. AvatarContainer wrappe la node #avatar
+        avatarContainer = mountAvatarContainer(node);
+        // 3. SceneManager utilise AvatarContainer pour bascule fullscreen/PiP
+        sceneManager = mountSceneManager({ avatarContainer, sceneRoot: document.getElementById('scenes-root') });
+        window.sceneManager = sceneManager;  // exposé pour harness test_llm.py
+        // Track scène active dans __POC_STATUS (snapshotable par tests)
+        bus.on('scene.switching', (d) => { window.__POC_STATUS.currentScene = d?.to || null; });
+        bus.on('scene.switched',  (d) => { window.__POC_STATUS.currentScene = d?.scene || sceneManager.current || null; });
+        // v0.6.3 — Auto-PiP : avatar se réduit quand une scène prend le focus (cosmos, world),
+        // se remet fullscreen au retour. L'enfant voit toujours l'avatar mais la scène garde le devant.
+        bus.on('scene.transition.start', (d) => {
+          if (d?.to && d.to !== 'avatar' && avatarContainer) {
+            try { avatarContainer.toPiP(); } catch (_) {}
+            bus.emit('avatar.amazed', { duration: 1200 });  // léger émerveillement à l'arrivée sur la scène
+          }
+        });
+        bus.on('scene.transition.complete', (d) => {
+          if (d?.scene === 'avatar' && avatarContainer) {
+            try { avatarContainer.toFullscreen(); } catch (_) {}
+          }
+        });
+        // Label bouton retour i18n-aware
+        sceneManager.setBackLabel(t('ui.buttons.back_avatar'));
+        bus.on('locale.changed', () => sceneManager.setBackLabel(t('ui.buttons.back_avatar')));
+        log('AnimLayer + AvatarContainer + SceneManager montés', 'ok');
+
+        // Bus global → log + status
+        bus.on('*', (data, entry) => log(`bus → ${entry.event}`, 'info'));
+        bus.on('avatar.thinking.start', () => setStatus(t('ui.status.thinking')));
+        bus.on('avatar.thinking.stop', () => setStatus(t('ui.status.ready', { key: currentAvatar })));
+        bus.on('locale.changed', () => {
+          applyI18nToHud();
+          renderSceneList();
+          window.__POC_STATUS.locale = i18n.locale;
+        });
+
+        // Charge la liste persos + sélectionne avatar par défaut
+        await loadAvatarList();
+        const saved = localStorage.getItem('poc.avatar');
+        const defaultKey = (saved && avatars.find(a => a.key === saved && a.key !== 'vroid')) ? saved : 'brunette';
+        await switchAvatar(defaultKey);
+
+        setupScenes();
+
+        window.__POC_STATUS.ready = true;
+        window.__POC_STATUS.avatarLoaded = true;
+      } catch (e) {
+        log('BOOTSTRAP ERR: ' + e.message, 'err');
+        console.error(e);
+        window.__POC_STATUS.errors.push(String(e));
+      }
+    }
+
+    // ── i18n UI helpers ──
+    function applyI18nToHud() {
+      // Boutons HUD principaux (existants v0.4.x)
+      const setText = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = t(key); };
+      const setAttr = (id, attr, key) => { const el = document.getElementById(id); if (el) el.setAttribute(attr, t(key)); };
+      setText('btn-quick', 'ui.buttons.random_phrase');
+      setText('btn-mood', 'ui.buttons.mood');
+      setText('btn-think', 'ui.buttons.think');
+      setText('btn-search', 'ui.buttons.search');
+      setText('btn-amazed', 'ui.buttons.amazed');
+      setText('btn-celebrate', 'ui.buttons.celebrate');
+      setText('btn-pip', 'ui.buttons.toggle_pip');
+      setText('btn-cosmos-saturn', 'ui.buttons.cosmos_saturn');
+      setText('btn-cosmos-sun', 'ui.buttons.cosmos_sun');
+      setText('btn-cosmos-reset', 'ui.buttons.cosmos_reset');
+      setText('btn-say', 'ui.buttons.say');
+      const si = document.getElementById('say-input');
+      if (si) si.placeholder = t('ui.panels.say_placeholder');
+      setText('persona-title', 'ui.panels.persona_title');
+      setText('scene-title', 'ui.panels.scene_title');
+
+      // v0.7.12 — Kid mode HUD elements (mic indicator + mini pill + avatar btn + titles)
+      // Mic indicator : state-driven via window.__micIndicatorState updated par les handlers
+      const micState = window.__micIndicatorState || 'idle';
+      const micEl = document.querySelector('#mic-indicator .mic-label');
+      if (micEl) {
+        const keyMap = { idle: 'ui.kid.mic_idle', listening: 'ui.kid.mic_listening', received: 'ui.kid.mic_received' };
+        micEl.textContent = t(keyMap[micState] || 'ui.kid.mic_idle');
+      }
+      // Mini pill kid : texte = mode_normal ou mode_magic selon état cloud
+      const klpTx = document.querySelector('#kid-llm-pill .klp-text');
+      if (klpTx) {
+        const isCloud = !!window.__kidPillCloudActive;
+        klpTx.textContent = t(isCloud ? 'ui.kid.mode_magic' : 'ui.kid.mode_normal');
+      }
+      // Kid avatar button label
+      const kab = document.querySelector('#kid-avatar-btn span:last-child');
+      if (kab) kab.textContent = t('ui.kid.btn_choose_avatar');
+      // Tooltips
+      setAttr('kid-llm-pill', 'title', 'ui.hud.tab_kid_pill_title');
+      setAttr('kid-avatar-btn', 'title', 'ui.kid.btn_choose_avatar');
+      setAttr('kid-avatar-btn', 'aria-label', 'ui.kid.btn_choose_avatar');
+      setAttr('llm-mode-pill', 'title', 'ui.hud.tab_llm_pill_title');
+    }
+
+    // v0.7.12 — Re-applique tous les data-i18n hors du drawer + relance applyI18nToHud sur locale.changed
+    function applyI18nGlobal() {
+      // data-i18n statique (hors drawer qui a son propre listener)
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        // Le drawer s'auto-gère via son propre listener — skip
+        if (el.closest('#settings-drawer')) return;
+        const key = el.dataset.i18n;
+        if (key) el.textContent = t(key);
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        if (el.closest('#settings-drawer')) return;
+        el.placeholder = t(el.dataset.i18nPlaceholder);
+      });
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        if (el.closest('#settings-drawer')) return;
+        el.title = t(el.dataset.i18nTitle);
+      });
+      applyI18nToHud();
+    }
+    bus.on('locale.changed', () => applyI18nGlobal());
+
+    function setupLangPill() {
+      const pill = document.getElementById('lang-pill');
+      pill.innerHTML = '';
+      i18n.list().forEach(loc => {
+        const b = document.createElement('button');
+        b.textContent = loc.toUpperCase();
+        b.className = (loc === i18n.locale) ? 'active' : '';
+        b.addEventListener('click', async () => {
+          await i18n.setLocale(loc);
+          // Re-sync voice depuis la locale active (scalable : pas de hardcode 'en')
+          const newDefault = i18n.get('defaultVoice');
+          if (currentAvatar) {
+            const a = avatars.find(x => x.key === currentAvatar);
+            currentVoice = newDefault || (a ? a.voice : 'fr-siwis');
+            log(`locale=${loc} → voice=${currentVoice}`, 'info');
+          }
+          setupLangPill();
+        });
+        pill.appendChild(b);
+      });
+    }
+
+    // ── Mode démo TikTok ──
+    function setDemoMode(on) {
+      document.body.classList.toggle('demo', !!on);
+      try { localStorage.setItem('projeteduc.demoMode', on ? '1' : '0'); } catch (e) {}
+      log(on ? '🎬 Mode démo ON (D pour quitter)' : '🎬 Mode démo OFF', 'info');
+    }
+    function toggleDemoMode() { setDemoMode(!document.body.classList.contains('demo')); }
+
+    document.addEventListener('keydown', (e) => {
+      // Ignore si focus dans textarea/input
+      if (e.target.matches('input, textarea, select')) return;
+      if (e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        toggleDemoMode();
+      }
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+      // Restaurer mode démo depuis localStorage OU ?demo=1
+      const urlDemo = new URLSearchParams(window.location.search).get('demo') === '1';
+      const savedDemo = (() => { try { return localStorage.getItem('projeteduc.demoMode') === '1'; } catch (e) { return false; } })();
+      if (urlDemo || savedDemo) setDemoMode(true);
+
+      document.getElementById('demo-exit').addEventListener('click', () => setDemoMode(false));
+
+      document.getElementById('btn-say').addEventListener('click', () => {
+        speak(document.getElementById('say-input').value);
+      });
+      document.getElementById('btn-quick').addEventListener('click', () => {
+        const phrases = i18n.get('quick_phrases') || [];
+        const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+        document.getElementById('say-input').value = phrase;
+        speak(phrase);
+      });
+      document.getElementById('btn-mood').addEventListener('click', () => {
+        const moods = ['neutral', 'happy', 'angry', 'sad', 'fear', 'love'];
+        const m = moods[Math.floor(Math.random() * moods.length)];
+        log('Mood → ' + m, 'info');
+        head.setMood(m);
+      });
+      document.getElementById('btn-think').addEventListener('click', () => {
+        bus.emit('avatar.thinking.start', { duration: 3000 });
+      });
+      document.getElementById('btn-search').addEventListener('click', () => {
+        bus.emit('avatar.searching.start', { target: 'api' });
+        setTimeout(() => bus.emit('avatar.searching.stop'), 2500);
+      });
+      document.getElementById('btn-amazed').addEventListener('click', () => {
+        bus.emit('avatar.amazed', { duration: 1800 });
+        try { head.setMood('happy'); } catch (e) {}
+      });
+      document.getElementById('btn-celebrate').addEventListener('click', () => {
+        bus.emit('avatar.celebrating');
+        try { head.setMood('love'); } catch (e) {}
+      });
+      // Boutons cosmos RPC (test postMessage parent→iframe)
+      const cosmosBtn = (id, tool, ...args) => {
+        document.getElementById(id).addEventListener('click', async () => {
+          try {
+            if (sceneManager.current !== 'cosmos') {
+              await sceneManager.switchTo('cosmos');
+              await new Promise(r => setTimeout(r, 800));
+            }
+            const cs = window.__cosmosScene;
+            log(`cosmos.${tool}(${JSON.stringify(args).slice(1,-1)})`, 'info');
+            const r = await cs.command(tool, ...args);
+            log(`→ ${JSON.stringify(r)}`, 'ok');
+          } catch (e) { log(`cosmos err: ${e.message}`, 'err'); }
+        });
+      };
+      cosmosBtn('btn-cosmos-saturn', 'focus_planet', 'saturn');
+      cosmosBtn('btn-cosmos-sun', 'focus_sun', true);
+      cosmosBtn('btn-cosmos-reset', 'reset_view', 'readable');
+      document.getElementById('btn-pip').addEventListener('click', () => {
+        if (!avatarContainer) return;
+        avatarContainer.toggle();
+      });
+      // Volume slider (pattern Jarvis : 0-200%, soft-clip tanh au-delà 100%)
+      const volSlider = document.getElementById('vol-slider');
+      const volVal = document.getElementById('vol-val');
+      volSlider.value = Math.round(currentVolume * 100);
+      volVal.textContent = volSlider.value + '%';
+      volSlider.addEventListener('input', () => {
+        const pct = parseInt(volSlider.value, 10);
+        currentVolume = pct / 100;
+        volVal.textContent = pct + '%';
+        try { localStorage.setItem('projeteduc.volume.tts', String(currentVolume)); } catch (e) {}
+      });
+
+      // v0.5.7 — Speed slider DÉPLACÉ dans Settings drawer onglet "🎤 Voix"
+      // (séparation environnement enfant / config parent — demande author 14/05 18h09).
+      // Le wiring se fait dans settings_drawer.js, ProfileManager.setVoiceSpeed reste l'API.
+
+      // v0.5.7 — Mini-volume flottant (visible mode kid + dev, hors HUD).
+      const kidVolWrap = document.getElementById('kid-volume');
+      const kidVolBtn = document.getElementById('kid-volume-btn');
+      const kidVolSlider = document.getElementById('kid-volume-slider');
+      const kidVolVal = document.getElementById('kid-volume-val');
+      const syncKidVolUI = () => {
+        const pct = Math.round(currentVolume * 100);
+        kidVolSlider.value = pct;
+        kidVolVal.textContent = pct + '%';
+        // Adapte l'icône selon le niveau
+        if (currentVolume < 0.05) kidVolBtn.textContent = '🔇';
+        else if (currentVolume < 0.6) kidVolBtn.textContent = '🔉';
+        else kidVolBtn.textContent = '🔊';
+      };
+      syncKidVolUI();
+      kidVolBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        kidVolWrap.classList.toggle('open');
+      });
+      kidVolSlider.addEventListener('input', () => {
+        // v0.5.9 — permission guard : si adjust-volume OFF en mode kid → restore valeur précédente
+        if (!Permissions.can('adjust-volume')) {
+          const pct = Math.round(currentVolume * 100);
+          kidVolSlider.value = pct;
+          Permissions.showDeniedMessage();
+          return;
+        }
+        const pct = parseInt(kidVolSlider.value, 10);
+        currentVolume = pct / 100;
+        kidVolVal.textContent = pct + '%';
+        if (volSlider) { volSlider.value = pct; volVal.textContent = pct + '%'; }
+        try { localStorage.setItem('projeteduc.volume.tts', String(currentVolume)); } catch (e) {}
+        if (currentVolume < 0.05) kidVolBtn.textContent = '🔇';
+        else if (currentVolume < 0.6) kidVolBtn.textContent = '🔉';
+        else kidVolBtn.textContent = '🔊';
+      });
+      // v0.5.9 — désactiver visuellement le slider mini-volume si perm OFF
+      const syncMiniVolumeDisabled = () => Permissions.applyToElement(kidVolSlider, 'adjust-volume');
+      syncMiniVolumeDisabled();
+      bus.on('parental.permission.changed', syncMiniVolumeDisabled);
+      bus.on('ui.mode.changed', syncMiniVolumeDisabled);
+      document.addEventListener('click', (e) => {
+        if (!kidVolWrap.contains(e.target)) kidVolWrap.classList.remove('open');
+      });
+      // Sync inversé : si l'utilisateur change via HUD slider (mode dev) → met à jour mini-volume
+      const _origVolInput = volSlider.oninput;
+      volSlider.addEventListener('input', () => { syncKidVolUI(); });
+      document.getElementById('say-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          speak(document.getElementById('say-input').value);
+        }
+      });
+      // Bouton mic toggle (v0.5.1 : barge-in si Aria parle → interrompt + start mic)
+      document.getElementById('btn-mic').addEventListener('click', () => {
+        if (window.__isSpeaking && window.__isSpeaking()) {
+          window.__stopSpeaking('mic_click');
+          setTimeout(() => startMic(), 200);
+          return;
+        }
+        if (_mediaRecorder && _mediaRecorder.state === 'recording') stopMic();
+        else startMic();
+      });
+      // Bouton transcript toggle (v0.5.0 — demande author)
+      const btnTranscript = document.getElementById('btn-transcript');
+      if (btnTranscript) {
+        function syncTranscriptBtn() {
+          const on = window.__transcript?.isEnabled() ?? true;
+          btnTranscript.classList.toggle('active', on);
+          btnTranscript.textContent = on ? '💬 Sous-titres ON' : '💬 Sous-titres OFF';
+        }
+        syncTranscriptBtn();
+        btnTranscript.addEventListener('click', () => {
+          if (!window.__transcript) return;
+          window.__transcript.setEnabled(!window.__transcript.isEnabled());
+          syncTranscriptBtn();
+          log(`Sous-titres : ${window.__transcript.isEnabled() ? 'ON' : 'OFF'}`, 'info');
+        });
+      }
+      // Bouton live mode toggle (Phase 3.5)
+      const btnLive = document.getElementById('btn-live');
+      if (btnLive) {
+        function syncLiveBtn() {
+          btnLive.classList.toggle('active', _liveMode);
+          btnLive.textContent = _liveMode ? '🔄 Live ON' : '🔄 Live';
+        }
+        syncLiveBtn();
+        updateLiveModeIndicator();
+        btnLive.addEventListener('click', () => {
+          window.__setLiveMode(!_liveMode);
+          syncLiveBtn();
+          // Si on active live mode et qu'on n'est pas en train de parler / écouter
+          // → démarrer immédiatement une écoute
+          if (_liveMode && (!_mediaRecorder || _mediaRecorder.state !== 'recording')) {
+            setTimeout(() => { if (_liveMode) startMic(); }, 200);
+          } else if (!_liveMode && _mediaRecorder && _mediaRecorder.state === 'recording') {
+            stopMic();
+          }
+        });
+      }
+      // Raccourci configurable (espace par défaut) — 2 modes : hold OU toggle
+      document.addEventListener('keydown', (e) => {
+        // v0.8.17 — defensive : synthetic events relayés depuis iframe ont e.target=document
+        // qui n'a PAS de .matches() (Document n'hérite pas d'Element). Check explicite.
+        if (e.target && typeof e.target.matches === 'function' && e.target.matches('input, textarea, select')) return;
+        if (e.key !== _micConfig.key && e.code !== 'Space' && _micConfig.key !== ' ') {
+          // Skip si touche pas matchée (sauf espace qui a son cas)
+          if (e.key !== _micConfig.key) return;
+        }
+        if (_micConfig.key === ' ' && e.code !== 'Space') return;
+        if (_micConfig.key !== ' ' && e.key !== _micConfig.key) return;
+        e.preventDefault();
+        const isRec = _mediaRecorder && _mediaRecorder.state === 'recording';
+        // v0.5.1 BARGE-IN : si Aria est en train de parler → on l'interrompt + on lance le mic
+        if (window.__isSpeaking && window.__isSpeaking()) {
+          if (_micKeyHeld) return;
+          _micKeyHeld = true;
+          window.__stopSpeaking('space_key');
+          setTimeout(() => startMic(), 150);
+          return;
+        }
+        if (_micConfig.mode === 'hold') {
+          if (!_micKeyHeld && !isRec) { _micKeyHeld = true; startMic(); }
+        } else {
+          // toggle : si déjà recording stop, sinon start (évite repeat via _micKeyHeld)
+          if (_micKeyHeld) return;
+          _micKeyHeld = true;
+          if (isRec) stopMic();
+          else startMic();
+        }
+      });
+      document.addEventListener('keyup', (e) => {
+        if (_micConfig.key === ' ' && e.code !== 'Space') return;
+        if (_micConfig.key !== ' ' && e.key !== _micConfig.key) return;
+        _micKeyHeld = false;
+        if (_micConfig.mode === 'hold' && _mediaRecorder && _mediaRecorder.state === 'recording') {
+          stopMic();
+        }
+      });
+
+      // v0.8.17 — Relay touche espace depuis iframes (cosmos.html / world.html capturent
+      // les keydown quand elles ont le focus, le parent ne reçoit jamais Space → mic mort
+      // en mode scène iframe. Bug v0.8.16 : dispatch sur document → e.target=document
+      // sans .matches() → handler keydown crash silencieux à la 1ère ligne → blocage.
+      // Fix v0.8.17 : dispatch sur document.body (a .matches) + handler keydown défensif.
+      window.__forwardSpaceFromIframe = (type) => {
+        if (type !== 'down' && type !== 'up') return;
+        const ev = new KeyboardEvent('key' + type, {
+          key: ' ', code: 'Space', keyCode: 32, which: 32, bubbles: true, cancelable: true,
+        });
+        (document.body || document.documentElement || document).dispatchEvent(ev);
+      };
+      // Fallback postMessage pour iframes cross-origin (CDN / sandbox)
+      window.addEventListener('message', (ev) => {
+        const m = ev.data;
+        if (m && m.type === 'fwd-key-space' && (m.action === 'down' || m.action === 'up')) {
+          window.__forwardSpaceFromIframe(m.action);
+        }
+      });
+
+      bootstrap();
+      // v0.8.5/v0.8.6 — Migration auto des clés cloud chiffrées pré-v0.8.5
+      // Détecte cipher present + persist absent + pwd_hash défini → prompt mdp non-bloquant
+      // 2 tentatives : 2.5s et 5s, robustesse face aux async modules
+      setTimeout(() => migrateLegacyCloudKeysIfNeeded(), 2500);
+      setTimeout(() => {
+        if (!document.getElementById('cmp-pwd')) {
+          console.log('[migrate] retry 5s');
+          migrateLegacyCloudKeysIfNeeded();
+        }
+      }, 5000);
+    });
+
+    // v0.8.8 — Détection clé legacy chiffrée (pré-v0.8.8) qui ne peut plus être déchiffrée.
+    // L'user doit re-saisir la clé via le drawer Settings. Notification non-bloquante.
+    async function migrateLegacyCloudKeysIfNeeded() {
+      console.log('[migrate] check démarré');
+      try {
+        if (!window.__cloudKeys) { console.log('[migrate] no __cloudKeys'); return; }
+        const legacyProviders = (window.__cloudKeys.listLegacyEncryptedProviders
+                                  ? window.__cloudKeys.listLegacyEncryptedProviders()
+                                  : []);
+        if (legacyProviders.length === 0) {
+          console.log('[migrate] no legacy encrypted keys → skip');
+          return;
+        }
+        console.log(`[migrate] legacy keys detected: ${legacyProviders.join(',')}`);
+        try { log(`[migrate] clés ${legacyProviders.join(',')} en ancien format chiffré — re-saisie requise`, 'info'); } catch (_) {}
+        showCloudMigrationPrompt(legacyProviders[0]);
+      } catch (e) { console.error('[migrate] err:', e); try { log(`[migrate] err: ${e}`, 'warn'); } catch (_) {} }
+    }
+    // v0.8.6 — API publique pour migration manuelle via F12 console
+    //   Usage : await window.__migrateCloudKey('mon-mdp-parent')
+    window.__migrateCloudKey = async function(pwd, provider) {
+      provider = provider || 'anthropic';
+      // v0.8.23 — Reset budget cloud côté backend pour un profil donné.
+      // Usage console F12 : await window.__cloudResetBudget()  → reset le profil actif
+      //                     await window.__cloudResetBudget('p_xyz', 'daily') → mode daily only
+      window.__cloudResetBudget = async (profileId, mode = 'all') => {
+        const pid = profileId || window.__profiles?.active?.id;
+        if (!pid || pid === '__guest__') { console.warn('[cloud-reset] profil invalide'); return null; }
+        try {
+          const r = await fetch(`/api/cloud_budget_reset/${encodeURIComponent(pid)}?mode=${mode}`);
+          const data = await r.json();
+          if (data.ok) {
+            log(`💎 Budget cloud réinitialisé (${pid}) : ${data.before_cost?.toFixed(4)}$ → ${data.after_cost?.toFixed(4)}$`, 'info');
+            try { window.__cloudPastille?.refresh(); } catch (_) {}
+          } else {
+            log(`❌ Reset budget échoué : ${data.error || 'inconnu'}`, 'error');
+          }
+          return data;
+        } catch (e) {
+          log(`❌ Reset budget erreur réseau : ${e.message}`, 'error');
+          return null;
+        }
+      };
+
+      if (!window.__cloudKeys) return '❌ __cloudKeys absent';
+      if (!window.__cloudKeys.hasCloudKey(provider)) return `❌ Aucune clé ${provider} stockée`;
+      const k = await window.__cloudKeys.getCloudKey(provider, pwd);
+      if (!k) return '❌ Mot de passe incorrect';
+      try { localStorage.setItem('projeteduc.cloud.persist.' + provider, k); } catch (_) {}
+      try {
+        window.dispatchEvent(new CustomEvent('llm-mode-hint', { detail: { mode: 'cloud', provider } }));
+      } catch (_) {}
+      return `✅ ${provider} migré + activé (persist + session)`;
+    };
+    // v0.8.6 — État debug
+    window.__cloudDebugState = function() {
+      const state = {};
+      for (const p of ['anthropic', 'openai', 'mistral']) {
+        state[p] = {
+          cipher: !!localStorage.getItem('projeteduc.cloud.' + p),
+          persist: !!localStorage.getItem('projeteduc.cloud.persist.' + p),
+          session: !!sessionStorage.getItem('projeteduc.cloud.session.' + p),
+        };
+      }
+      state.active = window.__cloudKeys ? window.__cloudKeys.getActiveProvider() : null;
+      state.has_pwd_hash = !!localStorage.getItem('projeteduc.parent.pwd_hash');
+      state.version = window.__POC_VERSION;
+      return state;
+    };
+
+    // v0.8.8 — Prompt simplifié : plus de saisie mdp (le chiffrement a été retiré).
+    // Informe l'user qu'il doit re-saisir sa clé via le drawer Settings.
+    function showCloudMigrationPrompt(provider) {
+      // Si déjà affiché → skip
+      if (document.getElementById('cmp-overlay')) return;
+      const overlay = document.createElement('div');
+      overlay.id = 'cmp-overlay';
+      overlay.style.cssText = "position:fixed;inset:0;z-index:715;background:rgba(0,0,0,0.78);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:'Baloo 2','Quicksand',system-ui,sans-serif;";
+      const label = provider.charAt(0).toUpperCase() + provider.slice(1);
+      overlay.innerHTML = `
+        <div style="background:#131326;color:#fff;border:1.5px solid rgba(255,180,90,0.55);border-radius:20px;padding:28px;width:min(460px,92vw);box-shadow:0 24px 60px rgba(0,0,0,0.65);">
+          <h2 style="margin:0 0 8px;color:#ffb45a;font-size:20px;font-weight:700;">🔄 Clé ${label} à re-saisir</h2>
+          <p style="margin:0 0 14px;color:#cdd;font-size:14px;line-height:1.6;">
+            Suite à la mise à jour de l'application, le stockage de la clé API a été simplifié.
+            Tu dois <strong>re-saisir ta clé ${label}</strong> une fois.
+          </p>
+          <p style="margin:0 0 14px;color:#7adfff;font-size:12px;line-height:1.5;background:rgba(122,223,255,0.08);padding:8px 12px;border-radius:8px;">
+            ✨ Après cette saisie, le mode magique restera <strong>actif automatiquement</strong> à chaque démarrage, sans plus jamais demander de mot de passe.
+          </p>
+          <div id="cmp-err" style="color:#ff8888;font-size:12px;margin:8px 0 0;min-height:16px;"></div>
+          <div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap;">
+            <button id="cmp-clear" title="Effacer la clé sans la recréer (restera en mode Local gratuit)"
+                    style="background:transparent;color:#888;border:1px solid rgba(255,255,255,0.18);padding:10px 14px;border-radius:10px;cursor:pointer;font-family:inherit;font-size:13px;margin-right:auto;">🗑 Effacer la clé</button>
+            <button id="cmp-cancel" style="background:transparent;color:#888;border:1px solid rgba(255,255,255,0.18);padding:10px 18px;border-radius:10px;cursor:pointer;font-family:inherit;font-size:14px;">Plus tard</button>
+            <button id="cmp-open-settings" style="background:linear-gradient(135deg,#7adfff,#5cb85c);color:#0a0a14;border:0;padding:10px 22px;border-radius:10px;cursor:pointer;font-weight:700;font-family:inherit;font-size:14px;box-shadow:0 6px 18px rgba(92,184,92,0.35);">Ouvrir Settings</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const close = () => overlay.remove();
+      overlay.querySelector('#cmp-cancel').addEventListener('click', close);
+      overlay.querySelector('#cmp-clear').addEventListener('click', () => {
+        if (!confirm(`Effacer la clé ${label} ? Tu repasses en mode Local gratuit.`)) return;
+        try { window.__cloudKeys.clearCloudKey(provider); } catch (_) {}
+        log(`🗑 ${provider} clé effacée — mode Local actif`, 'info');
+        close();
+      });
+      overlay.querySelector('#cmp-open-settings').addEventListener('click', () => {
+        close();
+        // Clear l'ancien blob pour pas re-prompter au prochain boot
+        try { window.__cloudKeys.clearCloudKey(provider); } catch (_) {}
+        try {
+          if (window.__settingsDrawer) {
+            window.__settingsDrawer.open();
+            // Try scroll to cloud section
+            setTimeout(() => {
+              const cloudSection = document.querySelector('#sd-cloud-provider');
+              if (cloudSection) cloudSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 300);
+          }
+        } catch (_) {}
+        log(`👉 Drawer Settings ouvert — colle ta clé ${label} dans le champ + clique Enregistrer`, 'info');
+      });
+    }
+
+    // ── STT push-to-talk (faster-whisper local) ──
+    let _mediaRecorder = null;
+    let _audioChunks = [];
+    let _stream = null;
+
+    // Config micro (pattern Jarvis Smartphone : 2 modes)
+    const MIC_CONFIG_KEY = 'projeteduc.mic.config';
+    const DEFAULT_MIC_CONFIG = { mode: 'hold', key: ' ', keyLabel: 'Espace' };
+    function loadMicConfig() {
+      try {
+        const raw = localStorage.getItem(MIC_CONFIG_KEY);
+        return raw ? { ...DEFAULT_MIC_CONFIG, ...JSON.parse(raw) } : { ...DEFAULT_MIC_CONFIG };
+      } catch (e) { return { ...DEFAULT_MIC_CONFIG }; }
+    }
+    function saveMicConfig(cfg) {
+      try { localStorage.setItem(MIC_CONFIG_KEY, JSON.stringify(cfg)); } catch (e) {}
+      _micConfig = cfg;
+    }
+    let _micConfig = loadMicConfig();
+    window.__getMicConfig = () => ({ ..._micConfig });
+    window.__setMicConfig = (patch) => {
+      _micConfig = { ..._micConfig, ...patch };
+      saveMicConfig(_micConfig);
+      log(`Mic config → mode=${_micConfig.mode} key=${_micConfig.keyLabel}`, 'info');
+    };
+    let _micKeyHeld = false; // évite repeat keydown en mode hold
+
+    // ── Phase 3.5 — STT continu / mode conversation live ──────────────────
+    // Quand activé : après chaque tts.end → re-arm auto le mic. Pendant le rec,
+    // VAD RMS détecte silence > 1.5s → stop & transcribe automatique.
+    // Le user a juste à parler, l'app gère le tour de parole.
+    const LIVE_MODE_KEY = 'projeteduc.live_mode';
+    let _liveMode = (function() {
+      try { return localStorage.getItem(LIVE_MODE_KEY) === 'true'; }
+      catch { return false; }
+    })();
+    let _vadAudioCtx = null;
+    let _vadAnalyser = null;
+    let _vadInterval = null;
+    let _vadRecStart = 0;
+    let _vadLastVoiceTs = 0;
+    const VAD_SILENCE_MS = 1500;     // stop si 1.5s silence après détection voix
+    const VAD_MAX_REC_MS = 12000;    // hard cap 12s par capture
+    const VAD_INITIAL_GRACE_MS = 600; // ne stoppe pas pendant les 600ms initiaux
+    const VAD_RMS_THRESHOLD = 0.012;  // seuil RMS détection voix
+
+    window.__getLiveMode = () => _liveMode;
+    window.__setLiveMode = (on) => {
+      _liveMode = !!on;
+      try { localStorage.setItem(LIVE_MODE_KEY, String(_liveMode)); } catch {}
+      log(`Mode conversation live : ${_liveMode ? 'ON' : 'OFF'}`, 'info');
+      updateLiveModeIndicator();
+    };
+    function updateLiveModeIndicator() {
+      const el = document.getElementById('live-mode-indicator');
+      if (el) el.style.display = _liveMode ? '' : 'none';
+    }
+
+    function startVAD(stream) {
+      stopVAD();
+      try {
+        _vadAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = _vadAudioCtx.createMediaStreamSource(stream);
+        _vadAnalyser = _vadAudioCtx.createAnalyser();
+        _vadAnalyser.fftSize = 512;
+        src.connect(_vadAnalyser);
+        const buf = new Uint8Array(_vadAnalyser.fftSize);
+        _vadRecStart = performance.now();
+        _vadLastVoiceTs = 0;
+        _vadInterval = setInterval(() => {
+          if (!_mediaRecorder || _mediaRecorder.state !== 'recording') return;
+          _vadAnalyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          const now = performance.now();
+          if (rms > VAD_RMS_THRESHOLD) _vadLastVoiceTs = now;
+          const elapsed = now - _vadRecStart;
+          if (elapsed < VAD_INITIAL_GRACE_MS) return;
+          const silenceSinceVoice = _vadLastVoiceTs ? (now - _vadLastVoiceTs) : elapsed;
+          if (silenceSinceVoice > VAD_SILENCE_MS || elapsed > VAD_MAX_REC_MS) {
+            log(`VAD auto-stop (silence=${silenceSinceVoice|0}ms total=${elapsed|0}ms)`, 'info');
+            stopVAD();
+            stopMic();
+          }
+        }, 120);
+      } catch (e) {
+        log('VAD init err: ' + e.message, 'warn');
+      }
+    }
+    function stopVAD() {
+      if (_vadInterval) { clearInterval(_vadInterval); _vadInterval = null; }
+      if (_vadAudioCtx) {
+        try { _vadAudioCtx.close(); } catch {}
+        _vadAudioCtx = null;
+      }
+      _vadAnalyser = null;
+    }
+
+    // Re-arm mic auto à la fin de chaque TTS si live mode actif
+    bus.on('tts.end', () => {
+      if (!_liveMode) return;
+      // Skip si l'enfant a déjà coupé le mic OU si Aria a appelé un tool visuel qui demande lecture (cas chalkboard_show)
+      setTimeout(() => {
+        if (!_liveMode) return;
+        if (_mediaRecorder && _mediaRecorder.state === 'recording') return;
+        log('Live mode : re-arm mic auto', 'info');
+        startMic();
+      }, 800);
+    });
+
+    async function startMic() {
+      const btn = document.getElementById('btn-mic');
+      try {
+        _stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        _mediaRecorder = new MediaRecorder(_stream, { mimeType: 'audio/webm' });
+        _audioChunks = [];
+        _mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) _audioChunks.push(e.data); };
+        _mediaRecorder.onstop = async () => {
+          const blob = new Blob(_audioChunks, { type: 'audio/webm' });
+          if (_stream) { _stream.getTracks().forEach(t => t.stop()); _stream = null; }
+          stopVAD();
+          await transcribeBlob(blob);
+        };
+        _mediaRecorder.start();
+        btn.classList.add('recording');
+        btn.textContent = '🔴 J\'écoute (cliquer pour stopper)';
+        log('🎤 mic ON' + (_liveMode ? ' (live)' : ''), 'info');
+        bus.emit('avatar.listening.start');
+        // En live mode → activer VAD pour stopper auto sur silence
+        if (_liveMode) startVAD(_stream);
+      } catch (e) {
+        log('mic err: ' + e.message, 'err');
+        btn.classList.remove('recording');
+        btn.textContent = '🎤 Parler';
+        stopVAD();
+        // v0.8.12 — UX explicite enfant + fallback clavier auto
+        showMicErrorUX(e);
+      }
+    }
+
+    function stopMic() {
+      const btn = document.getElementById('btn-mic');
+      if (_mediaRecorder && _mediaRecorder.state === 'recording') {
+        _mediaRecorder.stop();
+      }
+      btn.classList.remove('recording');
+      btn.textContent = '🎤 Parler';
+      stopVAD();
+      bus.emit('avatar.listening.stop');
+    }
+
+    // v0.8.12 — Sprint B : feedback UX clair quand le mic est refusé / introuvable
+    // Avant : log silencieux dans le HUD dev, enfant ne comprenait pas l'absence de réponse.
+    // Après : status text + bulle Aria + ouverture auto clavier kid-chat.
+    function showMicErrorUX(err) {
+      const name = err && err.name || '';
+      const msg = (err && err.message || '').toLowerCase();
+      const isDenied = name === 'NotAllowedError' || name === 'SecurityError' || /denied|permission/.test(msg);
+      const isNotFound = name === 'NotFoundError' || name === 'OverconstrainedError' || /not.?found|no.*device/.test(msg);
+      const tKey = isDenied ? 'ui.errors.mic_denied' : isNotFound ? 'ui.errors.mic_notfound' : 'ui.errors.mic_generic';
+      let text;
+      try { text = t(tKey); } catch (_) { text = null; }
+      if (!text || text === tKey) {
+        text = isDenied
+          ? "Je n'arrive pas à entendre ta voix. Tu peux écrire avec le clavier ⌨️"
+          : isNotFound
+            ? "Pas de micro trouvé. Tu peux écrire avec le clavier ⌨️"
+            : "Le micro a un souci. Tu peux écrire avec le clavier ⌨️";
+      }
+      try { setStatus(text.slice(0, 100)); } catch (_) {}
+      try { window.__transcript?.pushAssistant?.(text); } catch (_) {}
+      // Force ouverture du clavier kid (efficace en mode kid, sinon le bouton apparaît au prochain switch)
+      try {
+        document.body.classList.add('kid-keyboard-visible');
+        try { localStorage.setItem('projeteduc.kid.keyboard_visible', '1'); } catch (_) {}
+        const inp = document.getElementById('kid-chat-input');
+        if (inp) setTimeout(() => { try { inp.focus(); } catch (_) {} }, 250);
+        const kbBtn = document.getElementById('kid-keyboard-btn');
+        if (kbBtn) kbBtn.classList.add('active');
+      } catch (_) {}
+      log(`[mic-error-ux] name=${name || 'unknown'} denied=${isDenied} notfound=${isNotFound} → ${tKey}`, 'warn');
+    }
+    window.__showMicErrorUX = showMicErrorUX;  // exposé pour tests harness
+
+    async function transcribeBlob(blob) {
+      try {
+        setStatus(t('ui.status.thinking'));
+        log(`POST /api/stt ${(blob.size/1024).toFixed(0)} KB ${blob.type}`);
+        const lang = i18n.locale || 'fr';
+        const r = await fetch(`/api/stt?language=${lang}`, {
+          method: 'POST',
+          headers: { 'Content-Type': blob.type || 'audio/webm' },
+          body: blob,
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        log(`Whisper ${j.elapsed_ms}ms / ${j.duration_s.toFixed(1)}s audio → "${j.text}"`, j.text ? 'ok' : 'warn');
+        if (j.text && j.text.trim()) {
+          document.getElementById('say-input').value = j.text;
+          setStatus(`📝 ${j.text.slice(0, 50)}${j.text.length > 50 ? '…' : ''}`);
+          // Bulle éphémère "Toi : ..." bas-centre (style Jarvis/Halo)
+          window.__transcript?.pushUser(j.text);
+          await handleUserUtterance(j.text);
+        } else if (j.is_hallu) {
+          setStatus('⚠ hallucination détectée');
+          setTimeout(() => setStatus(`prêt — ${currentAvatar}`), 2500);
+        } else {
+          setStatus('🤐 silence détecté');
+          setTimeout(() => setStatus(`prêt — ${currentAvatar}`), 2000);
+        }
+      } catch (e) {
+        log('stt err: ' + e.message, 'err');
+        setStatus('échec STT');
+      }
+    }
+
+    // ── Handler "intelligent" placeholder Phase 3 LLM ──
+    // Heuristique simple : salutations + capabilities + cosmos + carte monde + fallback contextuel.
+    // À remplacer par appel Ollama Qwen 2.5 / LLM externe quand Phase 3 démarre.
+    const PLANET_KEYWORDS = {
+      'saturne':'saturn', 'jupiter':'jupiter', 'mars':'mars', 'vénus':'venus', 'venus':'venus',
+      'mercure':'mercury', 'uranus':'uranus', 'neptune':'neptune', 'soleil':'sun', 'terre':'earth',
+      'saturn':'saturn', 'sun':'sun', 'earth':'earth', 'mercury':'mercury'
+    };
+    const CONTINENT_KEYWORDS = {
+      // continents directs
+      'afrique':'africa', 'asie':'asia', 'europe':'europe', 'amérique':'americas', 'amerique':'americas', 'océanie':'oceania', 'oceanie':'oceania',
+      'africa':'africa', 'asia':'asia', 'americas':'americas', 'oceania':'oceania',
+      // v0.8.20 — pays courants → continent (fallback heuristique côté frontend quand LLM cloud indispo
+      // ou Qwen local n'arrive pas à mapper. Couvre les cas grand-public comme "Montre-moi la France").
+      'france':'europe', 'espagne':'europe', 'italie':'europe', 'allemagne':'europe', 'belgique':'europe', 'suisse':'europe',
+      'portugal':'europe', 'pays-bas':'europe', 'royaume-uni':'europe', 'angleterre':'europe', 'irlande':'europe',
+      'suède':'europe', 'norvège':'europe', 'pologne':'europe', 'grèce':'europe', 'russie':'europe',
+      'maroc':'africa', 'algérie':'africa', 'tunisie':'africa', 'sénégal':'africa', 'égypte':'africa', 'nigéria':'africa',
+      'kenya':'africa', 'madagascar':'africa', 'afrique du sud':'africa', 'éthiopie':'africa',
+      'chine':'asia', 'japon':'asia', 'inde':'asia', 'vietnam':'asia', 'thaïlande':'asia', 'corée':'asia',
+      'indonésie':'asia', 'turquie':'asia', 'iran':'asia', 'arabie':'asia', 'mongolie':'asia',
+      'états-unis':'americas', 'etats-unis':'americas', 'usa':'americas', 'canada':'americas', 'mexique':'americas',
+      'brésil':'americas', 'argentine':'americas', 'chili':'americas', 'pérou':'americas', 'colombie':'americas',
+      'australie':'oceania', 'nouvelle-zélande':'oceania', 'fidji':'oceania',
+      // EN aliases
+      'france_en':'europe', 'spain':'europe', 'italy':'europe', 'germany':'europe', 'uk':'europe',
+      'morocco':'africa', 'egypt':'africa', 'china':'asia', 'japan':'asia', 'india':'asia',
+      'united states':'americas', 'mexico':'americas', 'brazil':'americas', 'australia':'oceania'
+    };
+    const RESPONSE_PATTERNS = {
+      fr: [
+        { rx: /\b(bonjour|salut|coucou|hello|bonsoir|hey)\b/i, reply: n => `Bonjour ${n} ! Super de te voir. Tu veux explorer la galaxie ou la Terre ?` },
+        { rx: /\b(comment\s+(ça\s+va|tu\s+vas|vas-tu)|tu\s+vas\s+bien|ça\s+roule)\b/i, reply: n => `Ça va très bien, merci ${n} ! Prêt à apprendre ?` },
+        { rx: /\b(qu'?est-?ce\s+que\s+tu\s+(sais|peux)\s+faire|que\s+sais-?tu\s+faire|tes\s+pouvoirs|capacités)/i, reply: n => `Pour l'instant ${n}, je peux te montrer le système solaire (dis "Saturne" ou "Soleil") et la carte du monde (dis "Afrique" ou "Asie"). D'autres matières arrivent !` },
+        { rx: /\b(au\s+revoir|à\s+plus|à\s+bientôt|bye|salut\s+à\s+toi)\b/i, reply: n => `À très bientôt ${n} ! Reviens vite m'apprendre des choses.` },
+        { rx: /\bmerci\b/i, reply: n => `Avec plaisir ${n} !` },
+        { rx: /\b(qui\s+es-?tu|comment\s+t'?appelles-?tu|c'est\s+quoi\s+ton\s+nom|ton\s+pr[ée]nom)\b/i, reply: n => `Je m'appelle ${avatarDisplayName(currentAvatar)}, ${n} ! Et toi tu peux me renommer en double-cliquant sur ma carte dans le panneau.` },
+        { rx: /\b(j'aime|j'adore)\s+(.+)/i, reply: (n, m) => `Tu aimes ${m[2]} ? Génial, on en apprendra plus ensemble !` },
+        { rx: /\b(je\s+m'appelle|moi\s+c'est)\s+([\wàâéèêëîïôûùç-]+)/i, reply: (n, m) => `Enchanté ${m[2]} ! C'est un super prénom.` },
+      ],
+      en: [
+        { rx: /\b(hi|hello|hey|good\s+(morning|evening))\b/i, reply: n => `Hi ${n}! Great to see you. Want to explore space or the world map?` },
+        { rx: /\bhow\s+are\s+you\b/i, reply: n => `I'm doing great, thanks ${n}! Ready to learn?` },
+        { rx: /\bwhat\s+can\s+you\s+do\b/i, reply: n => `For now ${n}, I can show you the solar system (say "Saturn" or "Sun") and the world map (say "Africa" or "Asia"). More to come!` },
+        { rx: /\b(bye|see\s+you|goodbye)\b/i, reply: n => `See you soon ${n}! Come back to learn more.` },
+        { rx: /\bthank\s*(you|s)\b/i, reply: n => `You're welcome ${n}!` },
+        { rx: /\b(who\s+are\s+you|what'?s\s+your\s+name)\b/i, reply: n => `My name is ${avatarDisplayName(currentAvatar)}, ${n}! Double-click my card in the panel to rename me.` },
+        { rx: /\b(my\s+name\s+is|i'?m)\s+([\w-]+)/i, reply: (n, m) => `Nice to meet you ${m[2]}!` },
+      ]
+    };
+    const FALLBACK = {
+      fr: n => `Je n'ai pas encore appris à répondre à ça ${n}. Mais demande-moi de te montrer Saturne, la Lune, l'Afrique… je sais déjà ces choses-là !`,
+      en: n => `I haven't learned that yet ${n}. But ask me to show you Saturn, the Moon, Africa… I know those already!`
+    };
+
+    // ── Phase 3 LLM live (v0.1.0) ──────────────────────────────────────
+    // Conversation history par profil (cap 30 messages, purge sur switch profil).
+    // Chaque turn : POST /api/chat SSE → stream events → speak(final_text) + dispatch tool_calls.
+    // Si /api/chat fail (Ollama down / network / safety) → fallback heuristique ci-dessous.
+
+    let chatHistory = [];      // [{role:"user"|"assistant", content:"..."}]
+    const HISTORY_CAP = 30;     // cap pour limiter le payload Ollama
+    let llmFailureStreak = 0;   // si 2 échecs consécutifs → bascule auto en mode heuristique offline
+    const LLM_FAILURE_THRESHOLD = 2;
+
+    // Purge l'historique quand on switche de profil (chaque enfant a son contexte propre)
+    bus.on('profile.changed', () => {
+      chatHistory = [];
+      llmFailureStreak = 0;
+      log('chat history reset (profil changé)', 'info');
+    });
+
+    async function dispatchSceneTool(name, args) {
+      // tool_calls UI-side (scenes + chalkboard) reçus en streaming.
+      // Chalkboard NE déclenche PAS avatar.searching (c'est instantané UI, pas une recherche).
+      const isSearchTool = (name === 'focus_planet' || name === 'focus_continent');
+      if (isSearchTool) bus.emit('avatar.searching.start');
+      try {
+        if (name === 'focus_planet' && args?.name) {
+          await sceneManager.switchTo('cosmos');
+          await new Promise(r => setTimeout(r, 600));
+          if (args.name === 'sun') await window.__cosmosScene?.command('focus_sun', true);
+          else await window.__cosmosScene?.command('focus_planet', args.name);
+          log(`tool: focus_planet(${args.name})`, 'ok');
+        } else if (name === 'focus_continent' && args?.name) {
+          await sceneManager.switchTo('world');
+          await new Promise(r => setTimeout(r, 600));
+          const worldScene = sceneManager.scenes.get('world');
+          if (worldScene) await worldScene.command('focus_continent', args.name);
+          log(`tool: focus_continent(${args.name})`, 'ok');
+        }
+        // ── Chalkboard pédagogique (Phase 2.7 — demande author 14/05 ~21h50) ──
+        else if (name === 'chalkboard_question' && args?.text != null) {
+          window.__chalkboard?.question(String(args.text));
+          log(`tool: chalkboard_question("${String(args.text).slice(0,40)}…")`, 'ok');
+        } else if (name === 'chalkboard_show' && args?.parts) {
+          window.__chalkboard?.show(args.parts);
+          log(`tool: chalkboard_show(${JSON.stringify(args.parts).slice(0,60)})`, 'ok');
+        } else if (name === 'chalkboard_reveal' && args?.value != null) {
+          window.__chalkboard?.reveal(args.value, args.correct !== false);
+          log(`tool: chalkboard_reveal(${args.value}, correct=${args.correct})`, 'ok');
+        } else if (name === 'chalkboard_clear') {
+          window.__chalkboard?.clear();
+          log(`tool: chalkboard_clear()`, 'ok');
+        } else if (name === 'chalkboard_count' && args?.n != null) {
+          window.__chalkboard?.count(args.n, args.symbol || '⭐');
+          log(`tool: chalkboard_count(${args.n}, ${args.symbol})`, 'ok');
+        } else if (name === 'chalkboard_compare' && args?.left != null && args?.right != null) {
+          window.__chalkboard?.compare(args.left, args.right, args.label_left || '', args.label_right || '');
+          log(`tool: chalkboard_compare(${args.left}|${args.right})`, 'ok');
+        } else if (name === 'chalkboard_progress' && args?.current != null && args?.total != null) {
+          window.__chalkboard?.progress(args.current, args.total, args.label || '');
+          log(`tool: chalkboard_progress(${args.current}/${args.total})`, 'ok');
+        } else if (name === 'chalkboard_celebrate') {
+          window.__chalkboard?.celebrate();
+          log(`tool: chalkboard_celebrate()`, 'ok');
+        }
+      } catch (e) {
+        log(`tool dispatch fail (${name}): ${e.message}`, 'warn');
+      } finally {
+        if (isSearchTool) bus.emit('avatar.searching.stop');
+      }
+    }
+    // v0.1.20 harness — Expose dispatchSceneTool pour permettre au harness friday-vs-educ
+    // d'appeler les scenes (cosmos / world / chalkboard) quand Aria genere un tool_call.
+    // Inerte standalone : ProjetEduc continue d'utiliser sa propre boucle SSE qui appelle
+    // dispatchSceneTool directement (ligne 2180). Cette ligne ajoute juste un point d'entree
+    // externe ; aucun appel implicite.
+    if (typeof window !== 'undefined') window.__dispatchSceneTool = dispatchSceneTool;
+
+    // v0.7.11 — Émotions enrichies (9 moods) + détection multi-niveau + hystérésis + gate TSA.
+    // Plan validé vote 3-LLM 15/05 (memory: projeteduc_emotions_design_3llm_vote.md).
+    // Règles : 2 indices concordants OU 1 tool_result. Lock TTS. Reset neutral +3s. TSA = bypass.
+    const MOOD_PATTERNS = {
+      celebrating: /\b(bravo|f[ée]licitations|super (bien|travail)|tu as r[ée]ussi|excellent\s*!|exactly right|great job|well done)\b/i,
+      amazed:      /\b(wow|g[ée]nial|incroyable|fantastique|magnifique|extraordinaire|amazing|awesome|incredible)\b/i,
+      proud:       /\b(je suis fi[èe]re?|tu fais des progr[èe]s|i'?m (so )?proud|j'admire)\b/i,
+      encouraging: /\b(tu peux le faire|essaie|continue|presque|you can do it|keep going|almost there)\b/i,
+      playful:     /\b(jouons|c'est marrant|haha|hihi|h[ée]h[ée]|let'?s play|funny)\b/i,
+      thoughtful:  /\b(hmm|r[ée]fl[ée]chissons|voyons|let'?s think|let me think|on r[ée]fl[ée]chit)\b/i,
+      empathetic:  /\b(c'est pas grave|t'inqui[èe]te pas|courage|don'?t worry|it'?s okay|no worries)\b/i,
+      confused:    /\b(je ne (sais|saurais) pas|pas s[ûu]r|sais pas|i'?m not sure|i don'?t know|aucune id[ée]e|sorry)\b/i,
+      curious:     null, // détection par ponctuation finale '?'
+    };
+    // 7 moods natifs TalkingHead : neutral, happy, sad, angry, fear, love, disgust
+    const MOOD_TO_HEAD = {
+      celebrating: 'love',
+      amazed:      'happy',
+      proud:       'happy',
+      encouraging: 'happy',
+      playful:     'happy',
+      curious:     'neutral',
+      thoughtful:  'neutral',
+      empathetic:  'sad',
+      confused:    'fear',
+    };
+    // Ordre quand plusieurs moods coexistent dans le même finalReply
+    const MOOD_PRIORITY = ['celebrating', 'proud', 'amazed', 'empathetic', 'confused', 'encouraging', 'playful', 'thoughtful', 'curious'];
+    const MOOD_HYSTERESIS_MS = 3000;
+    const MOOD_RESET_AFTER_TTS_MS = 3000;
+    const __moodState = { lastSetAt: 0, lastMood: 'neutral', ttsActive: false, resetTimer: null };
+
+    function inferMoods(text) {
+      const hits = [];
+      for (const [mood, rx] of Object.entries(MOOD_PATTERNS)) {
+        if (rx && rx.test(text)) hits.push(mood);
+      }
+      // 'curious' : signal faible déclenché par ponctuation finale '?'
+      if (/\?\s*$/.test(text || '')) hits.push('curious');
+      return hits;
+    }
+
+    // Compte les "indices concordants" : matches lexicaux DISTINCTS dans le texte (occurrences /g),
+    // + 1 bonus si ponctuation finale forte (!? sentence-final).
+    // 2 indices min OU 1 tool_result requis pour appliquer (plan vote 3-LLM 15/05).
+    // Conversation libre = humeurs déclenchées par la richesse expressive du texte de l'avatar,
+    // pas seulement par les exercices/quiz (feedback author 15/05).
+    function countSignals(moods, text) {
+      if (!text) return 0;
+      let n = 0;
+      for (const [mood, rx] of Object.entries(MOOD_PATTERNS)) {
+        if (!rx) continue;
+        const rxG = new RegExp(rx.source, rx.flags + (rx.flags.includes('g') ? '' : 'g'));
+        const matches = text.match(rxG);
+        if (matches) n += matches.length;
+      }
+      if (/[!?]\s*$/.test(text)) n += 1;
+      return n;
+    }
+
+    // Lock TTS + auto-reset à neutral 3s après fin TTS (si aucun nouveau tour ne change l'état)
+    bus.on('tts.start', () => {
+      __moodState.ttsActive = true;
+      if (__moodState.resetTimer) { clearTimeout(__moodState.resetTimer); __moodState.resetTimer = null; }
+    });
+    bus.on('tts.end', () => {
+      __moodState.ttsActive = false;
+      if (__moodState.resetTimer) clearTimeout(__moodState.resetTimer);
+      __moodState.resetTimer = setTimeout(() => {
+        if (__moodState.ttsActive) return; // un nouveau TTS s'est lancé
+        if (document.body.classList.contains('ui-tsa')) return;
+        if (__moodState.lastMood === 'neutral') return;
+        try {
+          if (window.head) {
+            head.setMood('neutral');
+            __moodState.lastMood = 'neutral';
+            log('[mood] reset → neutral (post-tts +3s)', 'info');
+          }
+        } catch (e) { /* swallow */ }
+      }, MOOD_RESET_AFTER_TTS_MS);
+    });
+
+    /**
+     * Applique un mood détecté sur l'avatar 3D + bulles 2D.
+     * Gate TSA (charge sensorielle) · Gating 2 indices (matches lex distincts + bonus ponct) OU 1 tool_result · Hystérésis 3s.
+     */
+    function applyMoodOnAvatar(moods, hasToolResult, text) {
+      if (document.body.classList.contains('ui-tsa')) return { applied: false, reason: 'tsa' };
+      if (!moods || !moods.length) return { applied: false, reason: 'no_mood' };
+      const signals = countSignals(moods, text);
+      if (signals < 2 && !hasToolResult) return { applied: false, reason: 'insufficient_signals', signals };
+
+      let dominant = null;
+      for (const p of MOOD_PRIORITY) { if (moods.includes(p)) { dominant = p; break; } }
+      if (!dominant) dominant = moods[0];
+
+      const headMood = MOOD_TO_HEAD[dominant] || 'neutral';
+      const now = performance.now();
+      if (now - __moodState.lastSetAt < MOOD_HYSTERESIS_MS) {
+        return { applied: false, reason: 'hysteresis', remainingMs: Math.round(MOOD_HYSTERESIS_MS - (now - __moodState.lastSetAt)) };
+      }
+
+      try {
+        if (window.head) head.setMood(headMood);
+        __moodState.lastSetAt = now;
+        __moodState.lastMood = headMood;
+        log(`[mood] ${dominant} → setMood('${headMood}') signals=${signals} tool=${!!hasToolResult}`, 'info');
+      } catch (e) {
+        log(`[mood] setMood failed: ${e.message}`, 'warn');
+      }
+      // Bulle 2D burst : uniquement pour les 3 moods qui en avaient déjà une (anim_layer existant)
+      if (dominant === 'celebrating') bus.emit('avatar.celebrating');
+      else if (dominant === 'amazed') bus.emit('avatar.amazed', { duration: 1800 });
+      else if (dominant === 'confused') bus.emit('avatar.confused');
+
+      return { applied: true, mood: dominant, headMood };
+    }
+
+    // Expose pour harness Playwright
+    if (typeof window !== 'undefined') {
+      window.__projeteduc_mood = {
+        state: __moodState, apply: applyMoodOnAvatar, infer: inferMoods, signals: countSignals,
+        patterns: MOOD_PATTERNS, headMap: MOOD_TO_HEAD, priority: MOOD_PRIORITY,
+        hysteresisMs: MOOD_HYSTERESIS_MS, resetMs: MOOD_RESET_AFTER_TTS_MS,
+      };
+    }
+
+    async function handleViaLLM(text, locale, profile_id, profile_name, avatar_name, opts = {}) {
+      // POST /api/chat avec history + parse SSE manuellement (ReadableStream).
+      // v0.8.24 — opts.forceLocal=true force `cloud_api_key=null` côté payload
+      // pour bypasser le cloud (utile en retry après "Failed to fetch" cloud).
+      const forceLocal = !!opts.forceLocal;
+      const skipPushUser = !!opts.skipPushUser;
+      if (!skipPushUser) chatHistory.push({ role: 'user', content: text });
+      // Cap history pour éviter payload énorme
+      if (chatHistory.length > HISTORY_CAP) chatHistory = chatHistory.slice(-HISTORY_CAP);
+
+      const t0 = performance.now();
+      setStatus(locale === 'en' ? '💭 thinking…' : '💭 réfléchit…');
+      // Anim "réfléchit" : bulle de pensée BD (anim_layer.thinking.start sans duration = jusqu'au stop)
+      bus.emit('avatar.thinking.start');
+
+      // v0.6.0 — envoyer DOB + mental_age_override pour adaptation pédagogique côté serveur
+      const activeProfile = profiles?.active;
+      const profile_dob = activeProfile?.dob || null;
+      const mental_age_override = (typeof activeProfile?.mentalAgeOverride === 'number')
+                                  ? activeProfile.mentalAgeOverride : null;
+      // v0.7.8 — Sprint 6 : cloud opt-in multi-provider (anthropic | openai). User key direct.
+      // v0.7.10 — Log explicite du mode envoyé (visible dans la log file user pour diag)
+      let cloud_api_key = null;
+      let cloud_provider = null;
+      if (!forceLocal) {
+        try {
+          const CK = await import('./lib/cloud_keys.js');
+          const active = CK.getActiveProvider();
+          if (active) {
+            const cached = CK.getCachedKey(active);
+            if (cached) { cloud_api_key = cached; cloud_provider = active; }
+          }
+        } catch (e) {
+          log(`[chat] cloud_keys import failed: ${e}`, 'warn');
+        }
+      }
+      log(`[chat] sending mode=${cloud_provider ? 'cloud:' + cloud_provider : (forceLocal ? 'local (forced)' : 'local')}`, 'info');
+      // v0.7.6 — Sprint 6 : budget API (envoyé pour check côté serveur)
+      const cloud_budget = activeProfile?.cloudBudget || null;
+      const resp = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: chatHistory,
+          profile_id, profile_name, locale, avatar_name,
+          profile_dob, mental_age_override,
+          cloud_api_key, cloud_provider, cloud_budget,
+        }),
+      });
+      if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let accumulated = '';
+      let finalText = '';
+      let toolCalls = [];
+      let streamDone = false;
+      let lastError = null;
+
+      outer: while (!streamDone) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        // SSE = events séparés par \n\n, chaque ligne commence par "data: "
+        let idx;
+        while ((idx = buffer.indexOf('\n\n')) !== -1) {
+          const rawEvent = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          if (!rawEvent.startsWith('data: ')) continue;
+          let payload;
+          try { payload = JSON.parse(rawEvent.slice(6)); }
+          catch (e) { continue; }
+          if (payload.type === 'meta') {
+            // v0.7.10 — backend confirme le mode LLM réel utilisé pour CE call.
+            // C'est la source de vérité (vs hypothèse front basée sur sessionStorage).
+            try {
+              const mode = payload.mode || 'local';
+              log(`[chat] backend mode=${mode} model=${payload.model || '—'}`, 'info');
+              bus.emit('llm.mode.changed', { mode, provider: payload.provider, model: payload.model });
+              const isCloud = mode.startsWith('cloud');
+              const cloudLabel = mode === 'cloud:anthropic' ? '☁ Anthropic'
+                              : mode === 'cloud:openai'    ? '☁ OpenAI'
+                              : mode === 'cloud:mistral'   ? '☁ Mistral'
+                              : '☁ Cloud';
+              // Badge HUD (mode dev)
+              const pill = document.getElementById('llm-mode-pill');
+              if (pill) {
+                if (isCloud) {
+                  pill.textContent = cloudLabel;
+                  pill.style.background = 'linear-gradient(135deg,#7adfff,#5cb85c)';
+                  pill.style.color = '#003';
+                } else {
+                  pill.textContent = '🆓 Local';
+                  pill.style.background = 'rgba(255,255,255,0.12)';
+                  pill.style.color = '#aaa';
+                }
+              }
+              // Mini-pill visible en mode KID — v0.8.2 i18n source de vérité (emoji dans value t())
+              const kpill = document.getElementById('kid-llm-pill');
+              if (kpill) {
+                const tx = kpill.querySelector('.klp-text');
+                window.__kidPillCloudActive = isCloud;
+                if (isCloud) {
+                  kpill.classList.add('cloud');
+                  if (tx) tx.textContent = t('ui.kid.mode_magic');
+                } else {
+                  kpill.classList.remove('cloud');
+                  if (tx) tx.textContent = t('ui.kid.mode_normal');
+                }
+              }
+            } catch (_) {}
+          } else if (payload.type === 'text' && payload.delta) {
+            // 1ère text delta = LLM commence à parler → arrête l'anim "réfléchit"
+            if (!accumulated) bus.emit('avatar.thinking.stop');
+            accumulated += payload.delta;
+          } else if (payload.type === 'tool_call') {
+            toolCalls.push({ name: payload.name, arguments: payload.arguments });
+            // dispatch immédiat (visuel pendant que le texte arrive)
+            dispatchSceneTool(payload.name, payload.arguments);
+          } else if (payload.type === 'tool_result') {
+            log(`tool_result: ${payload.name} → ${JSON.stringify(payload.result).slice(0,80)}`, 'ok');
+            // v0.6.3 — Humeurs sur résultats d'outils (feedback corporel avatar + bulles)
+            try {
+              if (payload.name === 'check_math' && payload.result) {
+                if (payload.result.correct === true) {
+                  bus.emit('avatar.celebrating', { duration: 1600 });
+                } else if (payload.result.correct === false) {
+                  bus.emit('avatar.confused', { duration: 1300 });
+                }
+              } else if (payload.name === 'recall_facts' && payload.result && payload.result.count > 0) {
+                bus.emit('avatar.amazed', { duration: 1100 });
+              } else if (payload.name === 'remember_fact' && payload.result && payload.result.saved) {
+                bus.emit('avatar.amazed', { duration: 800 });
+              }
+            } catch (_) { /* silencieux */ }
+          } else if (payload.type === 'cloud_budget_exceeded') {
+            // v0.7.6 — Sprint 6 : budget API dépassé
+            log(`💰 budget cloud dépassé : $${payload.current_cost?.toFixed?.(4)} / $${payload.limit} (${payload.period}) → ${payload.action}`, 'warn');
+            // v0.8.20 — Bascule visuelle kid-llm-pill en "Mode normal" (cohérence UI/réalité)
+            try {
+              const kpill = document.getElementById('kid-llm-pill');
+              if (kpill) {
+                kpill.classList.remove('cloud');
+                const tx = kpill.querySelector('.klp-text');
+                if (tx) tx.textContent = t('ui.kid.mode_normal');
+                window.__kidPillCloudActive = false;
+              }
+              const pill = document.getElementById('llm-mode-pill');
+              if (pill) {
+                pill.textContent = '🆓 Local';
+                pill.style.background = 'rgba(255,255,255,0.12)';
+                pill.style.color = '#aaa';
+              }
+            } catch (_) {}
+            // Si block_cloud → modale discrète enfant "demande à un adulte"
+            if (payload.action === 'block_cloud') {
+              try {
+                const t = document.createElement('div');
+                t.textContent = '✋ ' + window.__t('ui.cloud.pastille_kid_done');
+                t.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);'
+                  + 'z-index:600;background:rgba(255,107,107,0.95);color:#fff;'
+                  + 'padding:10px 22px;border-radius:999px;font-weight:700;font-size:14px;'
+                  + 'box-shadow:0 12px 36px rgba(0,0,0,0.3);transition:opacity 0.4s;';
+                document.body.appendChild(t);
+                setTimeout(() => { t.style.opacity = '0'; }, 4500);
+                setTimeout(() => t.remove(), 5000);
+              } catch (_) {}
+            }
+            // Refresh pastille (action async)
+            try { window.__cloudPastille?.refresh?.(); } catch (_) {}
+          } else if (payload.type === 'cloud_fallback') {
+            // v0.7.5 — Sprint 6 : fallback silencieux pour l'enfant, alerte parent uniquement.
+            log(`⚠ cloud → fallback local: ${payload.reason}`, 'warn');
+            // Bandeau discret visible uniquement si drawer parent ouvert (sinon ne dérange pas l'enfant)
+            try {
+              if (document.getElementById('settings-drawer')?.classList.contains('open')) {
+                const fb = document.getElementById('sd-cloud-feedback');
+                if (fb) {
+                  fb.style.color = '#ffd84a';
+                  fb.textContent = '⚠ Cloud indisponible — bascule locale automatique';
+                  setTimeout(() => { if (fb.textContent.includes('Cloud indisponible')) fb.textContent = ''; }, 5000);
+                }
+              }
+            } catch (_) {}
+          } else if (payload.type === 'skill_unlocked') {
+            // v0.6.3 — Skill mastery unlock : amazed + celebrating long + toast
+            log(`🎓 skill unlocked: ${payload.subject}.${payload.skill_id} (${payload.label})`, 'ok');
+            bus.emit('avatar.amazed', { duration: 1500 });
+            setTimeout(() => bus.emit('avatar.celebrating', { duration: 3000 }), 800);
+            // Toast UI discret
+            try {
+              const t = document.createElement('div');
+              t.textContent = `🎓 Bravo ! Tu maîtrises maintenant : ${payload.label}`;
+              t.style.cssText = 'position:fixed;top:80px;left:50%;transform:translateX(-50%);'
+                + 'z-index:600;background:linear-gradient(135deg,#ffd84a,#ff8bd0);color:#3d2c00;'
+                + 'padding:12px 22px;border-radius:999px;font-weight:700;font-size:14px;'
+                + 'box-shadow:0 14px 40px rgba(0,0,0,0.45);transition:opacity 0.4s;';
+              document.body.appendChild(t);
+              setTimeout(() => { t.style.opacity = '0'; }, 4000);
+              setTimeout(() => t.remove(), 4500);
+            } catch (_) {}
+          } else if (payload.type === 'error') {
+            log(`LLM error: ${payload.message}`, 'err');
+            lastError = new Error(payload.message);
+          } else if (payload.type === 'done') {
+            finalText = payload.final_text || accumulated;
+            const ms = payload.elapsed_ms ?? Math.round(performance.now() - t0);
+            log(`LLM ${ms}ms / ${payload.eval_count} tokens / ${toolCalls.length} tools${payload.filtered ? ' [SAFETY FILTERED]' : ''}`, 'ok');
+            streamDone = true;
+            // ferme proprement le reader pour éviter d'attendre EOF (serveur HTTP/1.0 garde parfois la conn)
+            try { await reader.cancel(); } catch (e) {}
+            break outer;
+          }
+        }
+      }
+      if (lastError) throw lastError;
+
+      // S'assurer que l'anim "thinking" est arrêtée (cas réponse vide / stream cassé)
+      bus.emit('avatar.thinking.stop');
+
+      // Priorité STRICTE à finalText (filtré safety strip). Si vide → fallback poli
+      // (cas où le LLM a généré 100% de leak qui a été stripé).
+      let finalReply = (finalText || '').trim();
+      if (!finalReply) {
+        // Fallback contextuel : on a peut-être déclenché des tool_calls visuels malgré tout
+        const hadVisualTools = toolCalls.some(tc =>
+          (tc.name || '').startsWith('chalkboard_') ||
+          (tc.name || '').startsWith('focus_'));
+        if (hadVisualTools) {
+          finalReply = (locale === 'en'
+            ? "There you go! What do you think?"
+            : "Voilà ! Qu'est-ce que tu en penses ?");
+          log('réponse LLM vide post-strip → fallback contextuel (tool visuel détecté)', 'warn');
+        } else {
+          finalReply = (locale === 'en'
+            ? "Tell me more, I'm listening!"
+            : "Dis-m'en plus, je t'écoute !");
+          log('réponse LLM vide post-strip → fallback neutre', 'warn');
+        }
+      }
+
+      // Push assistant message en history (sans tool_calls — V0)
+      chatHistory.push({ role: 'assistant', content: finalReply });
+      // v0.7.11 — Détection humeur multi-niveau + gating + hystérésis (vote 3-LLM 15/05)
+      const moods = inferMoods(finalReply);
+      const hasToolResult = (toolCalls && toolCalls.length > 0);
+      const moodApply = applyMoodOnAvatar(moods, hasToolResult, finalReply);
+      if (moods.length) {
+        const msg = moodApply.applied ? `applied:${moodApply.mood}(${moodApply.headMood})` : `skip:${moodApply.reason}`;
+        log(`[mood] detected=[${moods.join(',')}] tool=${hasToolResult} → ${msg}`, 'info');
+      }
+      await speak(finalReply);
+      return finalReply;
+    }
+
+    async function handleUserUtterance(text) {
+      const locale = i18n.locale || 'fr';
+      const rawName = profiles?.active?.name || '';
+      const isGeneric = !rawName || /^(invit[eé]|guest|anonyme|sans\s+nom|user|default)$/i.test(rawName);
+      // 🛡 Mode invité = ZÉRO mémoire persistée (confidentialité multi-enfants partagent device).
+      //    Backend détecte '__guest__' et refuse remember/recall pour ce pseudo-id.
+      const profile_id = isGeneric ? '__guest__' : (profiles?.active?.id || 'default');
+      const profile_name = isGeneric ? '' : rawName;
+      const avatar_name = avatarDisplayName(currentAvatar) || 'Aria';
+
+      // 1) Essai LLM live (sauf si trop d'échecs récents → mode dégradé)
+      if (llmFailureStreak < LLM_FAILURE_THRESHOLD) {
+        try {
+          await handleViaLLM(text, locale, profile_id, profile_name, avatar_name);
+          llmFailureStreak = 0;  // reset compteur si succès
+          return;
+        } catch (e) {
+          // v0.8.24 — Si le 1er essai échouait avec cloud, REessayer en local Ollama
+          // AVANT de tomber sur les heuristiques regex pauvres. Comble le gap "Failed to fetch
+          // cloud → je n'ai pas appris à répondre". Le local Qwen 7B Q4 est largement
+          // plus capable que les fallbacks heuristiques (cf audit v0.8.21 : 100%).
+          // skipPushUser=true car le user message a déjà été pushé au 1er essai.
+          log(`LLM cloud échec (${e.message}) → retry force LOCAL Ollama`, 'warn');
+          bus.emit('avatar.thinking.stop');
+          try {
+            await handleViaLLM(text, locale, profile_id, profile_name, avatar_name,
+                               { forceLocal: true, skipPushUser: true });
+            llmFailureStreak = 0;  // succès local → reset compteur
+            // Pastille → Local
+            try {
+              const kpill = document.getElementById('kid-llm-pill');
+              if (kpill) {
+                kpill.classList.remove('cloud');
+                const tx = kpill.querySelector('.klp-text');
+                if (tx) tx.textContent = t('ui.kid.mode_normal');
+                window.__kidPillCloudActive = false;
+              }
+              const pill = document.getElementById('llm-mode-pill');
+              if (pill) {
+                pill.textContent = '🆓 Local';
+                pill.style.background = 'rgba(255,255,255,0.12)';
+                pill.style.color = '#aaa';
+              }
+            } catch (_) {}
+            return;
+          } catch (e2) {
+            bus.emit('avatar.thinking.stop');
+            llmFailureStreak++;
+            log(`LLM cloud+local échecs ${llmFailureStreak}/${LLM_FAILURE_THRESHOLD} (cloud: ${e.message} | local: ${e2.message}) → fallback heuristique`, 'warn');
+          }
+          // (le bloc UX pastille reste pertinent : on a éprouvé cloud échec)
+          // v0.8.20 — Force pastille kid en "Mode normal" car LLM cloud échoue (UI cohérente avec réalité)
+          try {
+            const kpill = document.getElementById('kid-llm-pill');
+            if (kpill) {
+              kpill.classList.remove('cloud');
+              const tx = kpill.querySelector('.klp-text');
+              if (tx) tx.textContent = t('ui.kid.mode_normal');
+              window.__kidPillCloudActive = false;
+            }
+            const pill = document.getElementById('llm-mode-pill');
+            if (pill) {
+              pill.textContent = '🆓 Local';
+              pill.style.background = 'rgba(255,255,255,0.12)';
+              pill.style.color = '#aaa';
+            }
+          } catch (_) {}
+          // Retire le user message qu'on vient de pousser (sinon doublon au prochain turn)
+          if (chatHistory.length && chatHistory[chatHistory.length-1].role === 'user') {
+            chatHistory.pop();
+          }
+          if (llmFailureStreak >= LLM_FAILURE_THRESHOLD) {
+            log(`Mode dégradé activé — relancer la conversation pour réessayer LLM`, 'warn');
+            setTimeout(() => { llmFailureStreak = 0; }, 30_000);  // retry après 30s
+          }
+        }  // fin catch e (cloud échec)
+      }
+
+      // 2) Fallback heuristique offline (code original v0.0.20)
+      const lower = text.toLowerCase();
+      const name = isGeneric ? (locale === 'en' ? 'friend' : 'mon ami') : rawName;
+      const nameEn = isGeneric ? 'friend' : rawName;
+
+      let cosmosHit = null;
+      for (const [fr, en] of Object.entries(PLANET_KEYWORDS)) {
+        if (lower.includes(fr)) { cosmosHit = en; break; }
+      }
+      if (cosmosHit && window.__cosmosScene) {
+        await sceneManager.switchTo('cosmos');
+        await new Promise(r => setTimeout(r, 800));
+        try {
+          if (cosmosHit === 'sun') await window.__cosmosScene.command('focus_sun', true);
+          else if (cosmosHit === 'earth') await window.__cosmosScene.command('focus_planet', 'earth');
+          else await window.__cosmosScene.command('focus_planet', cosmosHit);
+          // v0.8.24 — Mapping FR des planètes pour TTS naturel (avant : "Voici earth")
+          const PLANET_FR = { earth: 'la Terre', moon: 'la Lune', sun: 'le Soleil',
+                              mercury: 'Mercure', venus: 'Vénus', mars: 'Mars',
+                              jupiter: 'Jupiter', saturn: 'Saturne', uranus: 'Uranus', neptune: 'Neptune' };
+          const greeting = locale === 'en'
+            ? `Here's ${cosmosHit}`
+            : `Voici ${PLANET_FR[cosmosHit] || cosmosHit}`;
+          const userSalut = locale === 'en' ? (isGeneric ? '!' : `, ${nameEn}!`) : (isGeneric ? ' !' : `, ${name} !`);
+          const wow = locale === 'en' ? ' Take a look at this beauty.' : ' Regarde comme c\'est beau.';
+          speak(greeting + userSalut + wow);
+          return;
+        } catch (e) { log('cosmos cmd fail: ' + e.message, 'warn'); }
+      }
+
+      let continentHit = null;
+      for (const [fr, en] of Object.entries(CONTINENT_KEYWORDS)) {
+        if (lower.includes(fr)) { continentHit = en; break; }
+      }
+      if (continentHit) {
+        await sceneManager.switchTo('world');
+        await new Promise(r => setTimeout(r, 800));
+        try {
+          const worldScene = sceneManager.scenes.get('world');
+          if (worldScene) await worldScene.command('focus_continent', continentHit);
+          const labels = { africa: 'Afrique', asia: 'Asie', europe: 'Europe', americas: 'les Amériques', oceania: 'Océanie' };
+          const phrase = locale === 'en'
+            ? `Let's go to ${continentHit}, ${name}!`
+            : `Allons en ${labels[continentHit] || continentHit}, ${name} !`;
+          speak(phrase);
+          return;
+        } catch (e) { log('world cmd fail: ' + e.message, 'warn'); }
+      }
+
+      const patterns = RESPONSE_PATTERNS[locale] || RESPONSE_PATTERNS.fr;
+      for (const p of patterns) {
+        const m = text.match(p.rx);
+        if (m) { speak(p.reply(name, m)); return; }
+      }
+      speak((FALLBACK[locale] || FALLBACK.fr)(name));
+    }
+    window.__handleUtterance = handleUserUtterance;
+    window.__getChatHistory = () => chatHistory.slice();  // pour test harness
+    window.__resetChatHistory = () => { chatHistory = []; llmFailureStreak = 0; };
+
+    window.__POC_VERSION = POC_VERSION;
+    window.__POC_SPEAK = (txt) => speak(txt || (i18n.get('quick_phrases') || [])[0] || "Hello");
+    window.__POC_SWITCH = switchAvatar;
+    window.__POC_SWITCH_SCENE = (s) => sceneManager.switchTo(s);
+    window.__POC_TOGGLE_PIP = () => avatarContainer.toggle();
+    window.__POC_SET_LOCALE = (l) => i18n.setLocale(l);
+  </script>
+</head>
+<body>
+  <div id="avatar"></div>
+  <div id="scenes-root"></div>
+  <button id="demo-exit" title="Quitter le mode démo (D)">✕ exit demo</button>
+
+  <!-- v0.5.7 — Mini-volume flottant visible en TOUS modes (mode kid + dev).
+       L'écran principal de l'enfant doit toujours avoir le volume à portée (demande author 14/05 18h09). -->
+  <div id="kid-volume" title="Volume voix">
+    <button id="kid-volume-btn" type="button" aria-label="Volume">🔊</button>
+    <div id="kid-volume-popup">
+      <input id="kid-volume-slider" type="range" min="0" max="200" step="5" value="100">
+      <span id="kid-volume-val">100%</span>
+    </div>
+  </div>
+
+  <!-- v0.7.10 — Mini-pill LLM (visible en mode kid uniquement) — i18n v0.7.12 — v0.8.2 fix double emoji (source de vérité = i18n value qui inclut déjà l'emoji) -->
+  <div id="kid-llm-pill" data-i18n-title="ui.hud.tab_kid_pill_title" title="Mode magique (cloud) ou normal (local)" aria-label="Mode IA">
+    <span class="klp-text" data-i18n="ui.kid.mode_normal">🌿 Normal</span>
+  </div>
+
+  <!-- v0.7.10 — Bouton dédié "choisir avatar" (mode kid) — i18n v0.7.12 — v0.8.2 fix double emoji -->
+  <button id="kid-avatar-btn" type="button" data-i18n-title="ui.kid.btn_choose_avatar" title="Choisir avatar" aria-label="Choisir avatar">
+    <span data-i18n-kid-name="ui.kid.btn_choose_avatar">🎭 Mon ami</span>
+  </button>
+
+  <!-- v0.8.2 — Bouton toggle saisie clavier (mode kid) — accessibilité enfant + fallback sans micro -->
+  <button id="kid-keyboard-btn" type="button" data-i18n-title="ui.kid.btn_keyboard_tooltip" title="Afficher / cacher le clavier" aria-label="Afficher le clavier">
+    <span data-i18n="ui.kid.btn_keyboard">⌨️ Écrire</span>
+  </button>
+
+  <!-- v0.8.3 — Input chat enfant dédié (envoie via window.__handleUtterance vers le LLM) -->
+  <div id="kid-chat" role="form" aria-label="Pose ta question">
+    <input id="kid-chat-input" type="text" autocomplete="off" spellcheck="true"
+           data-i18n-placeholder="ui.kid.chat_placeholder"
+           placeholder="Pose ta question…" maxlength="500">
+    <button id="kid-chat-send" type="button" disabled
+            data-i18n-title="ui.kid.chat_send_tooltip" title="Envoyer ta question"
+            aria-label="Envoyer">➤</button>
+  </div>
+
+  <!-- v0.7.10 — Indicateur micro permanent (push-to-talk feedback) — i18n v0.7.12 -->
+  <div id="mic-indicator" aria-live="polite">
+    <span class="mic-dot"></span>
+    <span class="mic-label" data-i18n="ui.kid.mic_idle">🎤 Espace pour parler</span>
+  </div>
+
+  <div id="hud">
+    <h1>
+      🎓 ProjetEduc v0.5.5
+      <span id="lang-pill"></span>
+      <span id="llm-mode-pill" title="Mode LLM utilisé pour les réponses"
+            style="font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,0.12);color:#aaa;font-weight:700;letter-spacing:0.3px;">🆓 Local</span>
+    </h1>
+    <p>TalkingHead.js@1.7 · Piper TTS · Status Bus + Anim Layer + Scene Manager + PiP + i18n</p>
+    <p>Status : <span id="status">démarrage…</span></p>
+    <div class="row">
+      <button id="btn-quick">🎲</button>
+      <button id="btn-mood">🎭</button>
+      <button id="btn-think">💭</button>
+      <button id="btn-search">🔎</button>
+      <button id="btn-amazed">✨</button>
+      <button id="btn-celebrate">🎉</button>
+      <button id="btn-pip">🖼 PiP</button>
+    </div>
+    <div class="row" style="margin-top: 6px;">
+      <button id="btn-cosmos-saturn" title="Focus Saturn">🪐 Saturne</button>
+      <button id="btn-cosmos-sun" title="Focus Sun">☀ Soleil</button>
+      <button id="btn-cosmos-reset" title="Reset view">↺ Reset</button>
+    </div>
+    <div class="volume-row">
+      <label id="vol-label">🔊 Volume TTS</label>
+      <input id="vol-slider" class="volume-slider" type="range" min="0" max="200" step="5" value="100">
+      <span class="volume-val" id="vol-val">100%</span>
+    </div>
+    <!-- v0.5.7 — speed slider déplacé dans Settings drawer (onglet "🎤 Voix")
+         pour séparer environnement enfant / config parent (demande author 14/05 18h09). -->
+  </div>
+
+  <div id="persona-panel">
+    <h2 id="persona-title">👥 Choisir un persona</h2>
+    <div id="persona-grid" class="persona-grid"></div>
+  </div>
+
+  <div id="scene-panel">
+    <h2 id="scene-title">🎬 Scènes</h2>
+    <div id="scene-list" class="scene-list"></div>
+  </div>
+
+  <div id="log"></div>
+
+  <div id="say-panel">
+    <textarea id="say-input" placeholder="Tape ce que doit dire l'avatar…"></textarea>
+    <div id="say-actions">
+      <button id="btn-mic" title="Push-to-talk (Espace par défaut)">🎤 Parler</button>
+      <button id="btn-live" title="Mode conversation continue — Aria écoute auto après chaque réponse">🔄 Live</button>
+      <button id="btn-transcript" title="Afficher / cacher les bulles de conversation (sous-titres)">💬 Sous-titres</button>
+      <button id="btn-say" style="display:none">▶ Faire parler</button>
+      <label style="text-align: center; font-size: 10px; color: #888;">Espace = parler · 🔄 = mode live</label>
+    </div>
+    <div id="live-mode-indicator" style="display:none; text-align:center; font-size:11px; color:#7adfff; margin-top:6px; padding:4px 8px; background:rgba(122,223,255,0.12); border-radius:8px;">
+      🔄 Mode conversation continue — Aria écoute automatiquement
+    </div>
+  </div>
+
+  <!-- v0.8.26 — Bouton + modal "Mon Profil" : lecture/effacement granulaire des facts memorise. -->
+  <button id="mon-profil-btn" title="Voir ce qu'Aria a memorise sur l'enfant">🧠 Mon Profil</button>
+  <div id="mon-profil-modal" role="dialog" aria-modal="true" aria-labelledby="mon-profil-title">
+    <div id="mon-profil-modal-content">
+      <h2 id="mon-profil-title">🧠 Mon Profil — Ce qu'Aria a mémorisé</h2>
+      <div class="subtitle">Liste de tout ce qu'Aria a retenu sur cet enfant. Tu peux effacer ligne par ligne, ou tout effacer.</div>
+      <div id="mon-profil-facts-list"><div class="empty">Chargement…</div></div>
+      <div class="footer">
+        <span class="total-count" id="mon-profil-total">—</span>
+        <div style="display:flex;gap:8px">
+          <button class="close-btn" id="mon-profil-refresh" style="background:rgba(245,215,110,0.18);color:#f5d76e;border-color:rgba(245,215,110,0.3)">↻ Rafraîchir</button>
+          <button class="close-btn" id="mon-profil-close">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // v0.8.26 — Logique "Mon Profil" : fetch + render + delete granulaire.
+    (function() {
+      const btn = document.getElementById('mon-profil-btn');
+      const modal = document.getElementById('mon-profil-modal');
+      const list = document.getElementById('mon-profil-facts-list');
+      const totalEl = document.getElementById('mon-profil-total');
+      const closeBtn = document.getElementById('mon-profil-close');
+      const refreshBtn = document.getElementById('mon-profil-refresh');
+
+      function escapeHtml(s) {
+        return String(s || '').replace(/[&<>"']/g, c => ({
+          '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+        })[c]);
+      }
+
+      function getActiveProfileId() {
+        try {
+          const pm = window.__profiles;
+          if (pm && pm.active && pm.active.id) return pm.active.id;
+        } catch (_) {}
+        return '__guest__';
+      }
+
+      function fmtDate(iso) {
+        if (!iso) return '';
+        try {
+          const d = new Date(iso);
+          return d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'});
+        } catch (_) { return iso; }
+      }
+
+      async function loadFacts() {
+        const pid = getActiveProfileId();
+        list.innerHTML = '<div class="empty">Chargement…</div>';
+        totalEl.textContent = `Profil : ${pid}`;
+        if (pid === '__guest__') {
+          list.innerHTML = '<div class="empty">⚠ Mode invité — aucune mémoire n\'est conservée. Crée un profil pour activer la mémoire.</div>';
+          return;
+        }
+        try {
+          const r = await fetch(`/api/profile/${encodeURIComponent(pid)}/facts`);
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const data = await r.json();
+          const facts = data.facts || [];
+          totalEl.textContent = `Profil : ${pid} · ${facts.length} fait(s) mémorisé(s)`;
+          if (facts.length === 0) {
+            list.innerHTML = '<div class="empty">Aria n\'a encore rien retenu sur cet enfant.</div>';
+            return;
+          }
+          // Tri par date desc (plus récent d'abord)
+          facts.sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
+          list.innerHTML = facts.map(f => `
+            <div class="fact-row" data-id="${escapeHtml(f.id)}">
+              <div class="fact-text">
+                <div class="fact-body">${escapeHtml(f.fact)}</div>
+                <div class="fact-meta">
+                  ${(f.tags || []).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('')}
+                  <span>· ${fmtDate(f.ts)}</span>
+                </div>
+              </div>
+              <button data-action="forget" data-id="${escapeHtml(f.id)}" title="Effacer ce fait">🗑 Oublier</button>
+            </div>
+          `).join('');
+        } catch (e) {
+          list.innerHTML = `<div class="empty">❌ Erreur de chargement : ${escapeHtml(e.message)}</div>`;
+        }
+      }
+
+      async function forgetFact(factId) {
+        const pid = getActiveProfileId();
+        if (pid === '__guest__') return;
+        if (!confirm('Effacer ce fait ? Aria ne s\'en souviendra plus.')) return;
+        try {
+          const r = await fetch(`/api/profile/${encodeURIComponent(pid)}/forget_fact`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({fact_id: factId})
+          });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          await loadFacts();
+        } catch (e) {
+          alert('Erreur effacement : ' + e.message);
+        }
+      }
+
+      btn.addEventListener('click', () => {
+        modal.classList.add('open');
+        loadFacts();
+      });
+      closeBtn.addEventListener('click', () => modal.classList.remove('open'));
+      refreshBtn.addEventListener('click', loadFacts);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.remove('open');
+      });
+      list.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action="forget"]');
+        if (btn) forgetFact(btn.dataset.id);
+      });
+    })();
+  </script>
+</body>
+</html>

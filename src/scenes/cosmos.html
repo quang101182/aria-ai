@@ -1,0 +1,4270 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Voyage dans l'espace</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root{
+    --cyan:#00FFD3;
+    --cyan-soft:rgba(0,255,211,.55);
+    --sapphire:#3da9ff;
+    --gold:#ffd36a;
+    --bg:#000000;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{width:100%;height:100%;background:var(--bg);color:#cfe9ff;font-family:'Segoe UI',Tahoma,sans-serif;overflow:hidden;}
+  #stage{position:fixed;inset:0;}
+  canvas{display:block;}
+
+  /* HUD overlay */
+  .hud{
+    position:fixed;
+    pointer-events:none;
+    z-index:5;
+    color:var(--cyan);
+    font-family:'Consolas','Courier New',monospace;
+    font-size:11px;
+    letter-spacing:.06em;
+    text-shadow:0 0 6px var(--cyan-soft);
+  }
+  #hud-version{ top:14px;left:18px; font-weight:600; }
+  /* v0.7.2 — hud-fps déplacé top-right → bottom-left pour libérer la zone des
+     boutons parent ⚙ + 🔊 (incident screenshot author 14/05). */
+  #hud-fps   { bottom:14px;left:140px; right:auto; top:auto; text-align:left; line-height:1.4; opacity:.5; }
+  #hud-mode  { bottom:14px;left:18px; line-height:1.4; text-transform:uppercase; }
+  #hud-tip   { bottom:14px;right:18px; color:#7ad1ff; text-shadow:0 0 4px rgba(0,150,255,.4); text-align:right; }
+
+  /* Mission panel (cadre satellite gauche-haut) */
+  #mission-panel{
+    position:fixed; top:80px; right:20px;
+    width:220px; height:220px;
+    border:1.5px solid var(--cyan); border-radius:14px;
+    backdrop-filter:blur(2px) saturate(120%);
+    background:rgba(8,18,32,.45);
+    box-shadow:0 0 18px rgba(0,255,211,.18) inset, 0 0 24px rgba(0,255,211,.18);
+    padding:14px;
+    z-index:4;
+    color:var(--cyan); font-family:'Consolas','Courier New',monospace;
+    font-size:10.5px; letter-spacing:.05em; line-height:1.55;
+    opacity:0; transform:translateY(-8px);
+    transition:opacity .8s ease,transform .8s ease;
+    pointer-events:none;
+  }
+  #mission-panel.active{ opacity:1; transform:translateY(0); }
+  #mission-panel .ttl{
+    font-size:9.5px; color:#7ad1ff;
+    border-bottom:1px solid rgba(0,255,211,.25);
+    padding-bottom:6px; margin-bottom:10px;
+    text-transform:uppercase; letter-spacing:.12em;
+  }
+  #mission-panel .row{display:flex;justify-content:space-between;margin-bottom:5px;}
+  #mission-panel .row span:last-child{color:#cfe9ff;text-shadow:0 0 4px rgba(0,255,211,.4);}
+  #mission-panel .uplink{
+    margin-top:10px; padding-top:8px;
+    border-top:1px dashed rgba(0,255,211,.2);
+    text-align:center; color:#7fffb4; font-size:10px;
+    text-shadow:0 0 6px rgba(127,255,180,.4);
+  }
+  #mission-panel .uplink::before{
+    content:"●"; margin-right:6px; animation:blink 1.6s infinite;
+  }
+  @keyframes blink{0%,60%,100%{opacity:1;}30%{opacity:.25;}}
+
+  /* === COSMOS HUD : Fenêtre planète glassmorphism trapèze 4 onglets === */
+  #cosmos-panel{
+    position:fixed;
+    right:0; top:8vh;
+    width:32vw; min-width:340px; max-width:480px;
+    height:84vh;
+    /* Trapèze asymétrique = viseur de casque */
+    clip-path:polygon(28px 0%, 100% 0%, 100% 100%, 0% 100%, 0% 28px);
+    background:linear-gradient(135deg, rgba(8,22,38,.68) 0%, rgba(4,12,22,.78) 100%);
+    backdrop-filter:blur(8px) saturate(125%);
+    border-left:1.5px solid var(--cyan);
+    box-shadow:
+      0 0 28px rgba(0,255,211,.18) inset,
+      -4px 0 22px rgba(0,255,211,.12);
+    color:#cfe9ff;
+    font-family:'Consolas','Courier New',monospace;
+    z-index:6;
+    opacity:0; transform:translateX(20px);
+    transition:opacity .55s ease, transform .55s cubic-bezier(.16,1,.3,1);
+    pointer-events:none;
+    overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  #cosmos-panel.active{ opacity:1; transform:translateX(0); pointer-events:auto; }
+  #cosmos-panel.pulsing{ animation:cosmosBordersPulse 2.2s ease-in-out infinite; }
+  @keyframes cosmosBordersPulse{
+    0%,100%{ box-shadow: 0 0 28px rgba(0,255,211,.18) inset, -4px 0 22px rgba(0,255,211,.12); }
+    50%    { box-shadow: 0 0 34px rgba(0,255,211,.32) inset, -4px 0 28px rgba(0,255,211,.28); }
+  }
+  #cosmos-panel .header{
+    padding:18px 22px 12px 38px;
+    border-bottom:1px solid rgba(0,255,211,.18);
+    display:flex; justify-content:space-between; align-items:flex-end;
+  }
+  #cosmos-panel .header h2{
+    font-size:22px; font-weight:600; color:var(--cyan);
+    text-transform:uppercase; letter-spacing:.18em;
+    text-shadow:0 0 12px rgba(0,255,211,.55);
+    line-height:1;
+  }
+  #cosmos-panel .header .subt{
+    font-size:9.5px; color:#7ad1ff; letter-spacing:.18em;
+    text-transform:uppercase; margin-top:6px;
+  }
+  #cosmos-panel .close-btn{
+    pointer-events:auto;
+    background:transparent; border:1px solid var(--cyan);
+    color:var(--cyan); font-family:inherit; font-size:13px;
+    width:26px; height:26px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:all .2s;
+  }
+  #cosmos-panel .close-btn:hover{ background:rgba(0,255,211,.18); box-shadow:0 0 12px rgba(0,255,211,.5); }
+
+  #cosmos-panel .tabs{
+    display:flex; padding:0 24px;
+    border-bottom:1px solid rgba(0,255,211,.18);
+  }
+  #cosmos-panel .tab{
+    flex:1; padding:11px 4px;
+    background:transparent; border:none;
+    color:#7ad1ff; font-family:inherit; font-size:9.5px;
+    letter-spacing:.13em; text-transform:uppercase;
+    cursor:pointer; pointer-events:auto;
+    border-bottom:2px solid transparent;
+    transition:all .25s;
+  }
+  #cosmos-panel .tab:hover{ color:var(--cyan); }
+  #cosmos-panel .tab.active{
+    color:var(--cyan);
+    border-bottom-color:var(--cyan);
+    text-shadow:0 0 8px rgba(0,255,211,.55);
+  }
+
+  #cosmos-panel .tab-content{
+    flex:1; overflow-y:auto; padding:18px 26px 24px 32px;
+    font-size:11.5px; line-height:1.65; letter-spacing:.02em;
+  }
+  #cosmos-panel .tab-content::-webkit-scrollbar{ width:5px; }
+  #cosmos-panel .tab-content::-webkit-scrollbar-track{ background:rgba(0,255,211,.05); }
+  #cosmos-panel .tab-content::-webkit-scrollbar-thumb{ background:rgba(0,255,211,.4); }
+
+  #cosmos-panel .pane{ display:none; }
+  #cosmos-panel .pane.active{ display:block; animation:fadeUp .35s ease; }
+  @keyframes fadeUp{ from{opacity:0;transform:translateY(6px);} to{opacity:1;transform:translateY(0);} }
+
+  /* Onglet FICHE — key-facts table + storytelling */
+  .keyfacts{
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:8px 14px; margin:12px 0 18px;
+    font-size:10.5px;
+  }
+  .kf-cell{ display:flex; flex-direction:column; }
+  .kf-cell .label{ color:#7ad1ff; font-size:8.5px; letter-spacing:.15em; text-transform:uppercase; }
+  .kf-cell .val{ color:var(--cyan); font-size:13px; font-weight:600; text-shadow:0 0 6px rgba(0,255,211,.4); }
+  .kf-cell .unit{ color:#7ad1ff; font-size:9px; margin-left:3px; font-weight:400; }
+  .story-block{
+    margin-top:14px; padding:12px 14px;
+    background:rgba(0,255,211,.04);
+    border-left:2px solid var(--cyan);
+    color:#dde8f5; font-style:italic;
+    line-height:1.7; font-size:11px;
+  }
+  .facts-list{ margin:14px 0 8px; padding:0; list-style:none; }
+  .facts-list li{
+    padding:5px 0 5px 18px; position:relative;
+    color:#cfe9ff; font-size:11px;
+  }
+  .facts-list li::before{
+    content:"▸"; color:var(--cyan); position:absolute; left:0;
+    text-shadow:0 0 6px rgba(0,255,211,.5);
+  }
+
+  /* Onglet CARTOGRAPHIE */
+  .carto-info{ color:#aac9e0; font-size:11px; line-height:1.7; }
+  .carto-toggle{
+    display:flex; gap:8px; margin:10px 0 14px;
+  }
+  .carto-toggle button{
+    pointer-events:auto;
+    background:rgba(0,255,211,.06);
+    border:1px solid rgba(0,255,211,.4);
+    color:var(--cyan); font-family:inherit; font-size:9.5px;
+    padding:6px 10px; cursor:pointer;
+    letter-spacing:.1em; text-transform:uppercase;
+    transition:all .2s;
+  }
+  .carto-toggle button:hover{ background:rgba(0,255,211,.15); }
+  .carto-toggle button.on{ background:rgba(0,255,211,.22); box-shadow:0 0 10px rgba(0,255,211,.4); }
+
+  /* Onglet CHRONOS — timeline missions */
+  .chrono-timeline{
+    position:relative; padding-left:22px; margin-top:10px;
+  }
+  .chrono-timeline::before{
+    content:""; position:absolute; left:6px; top:8px; bottom:8px;
+    width:1px; background:linear-gradient(to bottom, transparent, rgba(0,255,211,.4) 15%, rgba(0,255,211,.4) 85%, transparent);
+  }
+  .chrono-timeline li{
+    list-style:none; position:relative;
+    padding:8px 0 8px 4px; font-size:10.5px;
+  }
+  .chrono-timeline li::before{
+    content:""; position:absolute; left:-19px; top:13px;
+    width:8px; height:8px; border:1.5px solid var(--cyan);
+    background:var(--bg); border-radius:50%;
+    box-shadow:0 0 8px rgba(0,255,211,.5);
+  }
+
+  /* Onglet DEPUIS VOTRE FENÊTRE */
+  .window-grid{
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:14px; margin-top:10px;
+  }
+  .wg-card{
+    padding:10px 12px;
+    background:rgba(0,255,211,.04);
+    border:1px solid rgba(0,255,211,.18);
+    font-size:10px;
+  }
+  .wg-card .lab{ color:#7ad1ff; font-size:8.5px; letter-spacing:.13em; text-transform:uppercase; }
+  .wg-card .val{ color:var(--cyan); font-size:14px; font-weight:600; margin-top:4px; text-shadow:0 0 6px rgba(0,255,211,.4); }
+  .wg-card .sub{ color:#aac9e0; font-size:9.5px; margin-top:2px; }
+
+  /* Action buttons (3 modes) */
+  #controls{
+    position:fixed; bottom:24px; left:50%;
+    transform:translateX(-50%);
+    display:flex; gap:14px; z-index:7;
+  }
+  .btn{
+    pointer-events:auto;
+    padding:10px 22px;
+    background:rgba(8,18,32,.6);
+    border:1.4px solid var(--cyan);
+    color:var(--cyan);
+    font-family:'Consolas','Courier New',monospace;
+    font-size:11px; letter-spacing:.16em;
+    text-transform:uppercase; cursor:pointer;
+    backdrop-filter:blur(2px);
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+    transition:all .25s cubic-bezier(.16,1,.3,1);
+    box-shadow:0 0 10px rgba(0,255,211,.15) inset;
+  }
+  .btn:hover{
+    background:rgba(0,255,211,.12);
+    box-shadow:0 0 18px rgba(0,255,211,.5),0 0 14px rgba(0,255,211,.3) inset;
+    transform:translateY(-1px);
+  }
+  .btn:active{ transform:translateY(0) scale(.97); }
+  .btn.active{
+    background:rgba(0,255,211,.18);
+    box-shadow:0 0 22px rgba(0,255,211,.65),0 0 18px rgba(0,255,211,.4) inset;
+  }
+
+  /* Cosmos toolbar (visible en mode cosmos uniquement) */
+  #cosmos-toolbar{
+    position:fixed; left:50%;
+    transform:translateX(-50%);
+    top:18px; z-index:6;
+    display:none; gap:8px;
+    padding:6px 10px;
+    background:rgba(4,12,22,.7);
+    border:1px solid rgba(0,255,211,.4);
+    backdrop-filter:blur(4px);
+  }
+  #cosmos-toolbar.active{ display:flex; }
+  #cosmos-toolbar button{
+    pointer-events:auto;
+    background:transparent;
+    border:1px solid rgba(0,255,211,.35);
+    color:var(--cyan);
+    font-family:'Consolas','Courier New',monospace;
+    font-size:9.5px; letter-spacing:.1em;
+    padding:6px 10px; cursor:pointer; text-transform:uppercase;
+    transition:all .2s;
+  }
+  #cosmos-toolbar button:hover{ background:rgba(0,255,211,.18); box-shadow:0 0 10px rgba(0,255,211,.4); }
+  #cosmos-toolbar button.on{ background:rgba(0,255,211,.22); border-color:var(--cyan); }
+
+  /* Sun-cap badge for align_horizontal */
+  #sun-cap-badge{
+    position:fixed; left:18px; top:50%;
+    transform:translateY(-50%);
+    color:var(--gold); font-family:'Consolas','Courier New',monospace;
+    font-size:10px; letter-spacing:.1em;
+    padding:6px 9px;
+    background:rgba(50,30,8,.5);
+    border:1px solid rgba(255,211,106,.5);
+    text-shadow:0 0 6px rgba(255,211,106,.5);
+    display:none; z-index:5;
+  }
+  #sun-cap-badge.active{ display:block; }
+
+  /* Glitch overlay (transition) */
+  #glitch-overlay{
+    position:fixed; inset:0; pointer-events:none;
+    z-index:10; opacity:0;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,255,211,0) 0px, rgba(0,255,211,0) 2px, rgba(0,255,211,.06) 3px, rgba(0,255,211,0) 4px),
+      radial-gradient(ellipse at center, rgba(0,255,211,.10), transparent 65%);
+    mix-blend-mode:screen;
+  }
+  #glitch-overlay.active{ animation:glitch 1.4s ease-out forwards; }
+  @keyframes glitch{
+    0%{opacity:0; filter:blur(0) hue-rotate(0deg);}
+    15%{opacity:.85; filter:blur(2px) hue-rotate(20deg);}
+    35%{opacity:.6; filter:blur(0) hue-rotate(-25deg);}
+    55%{opacity:.95; filter:blur(3px) hue-rotate(40deg);}
+    75%{opacity:.4; filter:blur(0) hue-rotate(0deg);}
+    100%{opacity:0; filter:blur(0) hue-rotate(0deg);}
+  }
+
+  /* v2.7.0 — Warp tunnel : étoiles étirées radialement pendant transition cosmos */
+  #warp-overlay{
+    position:fixed; inset:0; pointer-events:none;
+    z-index:9; opacity:0;
+    background:
+      radial-gradient(ellipse at center,
+        transparent 0%,
+        transparent 18%,
+        rgba(255,255,255,.04) 35%,
+        rgba(120,200,255,.10) 60%,
+        rgba(0,40,80,.20) 100%);
+    transition:opacity .3s ease;
+  }
+  #warp-overlay.active{ opacity:1; }
+  #warp-overlay::before, #warp-overlay::after{
+    content:''; position:absolute; inset:0;
+    background-image:
+      conic-gradient(from 0deg at center,
+        rgba(255,255,255,0) 0deg, rgba(255,255,255,.0) 5deg,
+        rgba(180,220,255,.6) 6deg, rgba(255,255,255,0) 7deg,
+        rgba(255,255,255,0) 30deg, rgba(180,220,255,.5) 31deg,
+        rgba(255,255,255,0) 32deg, rgba(255,255,255,0) 60deg,
+        rgba(180,220,255,.7) 61deg, rgba(255,255,255,0) 62deg,
+        rgba(255,255,255,0) 110deg, rgba(180,220,255,.4) 111deg,
+        rgba(255,255,255,0) 112deg, rgba(255,255,255,0) 180deg,
+        rgba(180,220,255,.6) 181deg, rgba(255,255,255,0) 182deg,
+        rgba(255,255,255,0) 240deg, rgba(180,220,255,.5) 241deg,
+        rgba(255,255,255,0) 242deg, rgba(255,255,255,0) 300deg,
+        rgba(180,220,255,.7) 301deg, rgba(255,255,255,0) 302deg,
+        rgba(255,255,255,0) 360deg);
+    mask-image: radial-gradient(ellipse at center,
+      transparent 12%, black 50%, transparent 95%);
+    -webkit-mask-image: radial-gradient(ellipse at center,
+      transparent 12%, black 50%, transparent 95%);
+    animation:warpSpin 1.6s linear infinite;
+  }
+  #warp-overlay::after{ animation-direction:reverse; opacity:.7;
+    animation-duration:2.4s; }
+  @keyframes warpSpin{
+    0%{ transform:scale(1) rotate(0deg); }
+    100%{ transform:scale(1.4) rotate(120deg); }
+  }
+
+  #loading{
+    position:fixed; inset:0;
+    display:flex;align-items:center;justify-content:center;
+    background:#04060a; color:var(--cyan);
+    font-family:'Consolas','Courier New',monospace;
+    font-size:13px;letter-spacing:.2em;text-transform:uppercase;
+    z-index:20; transition:opacity .6s ease;
+  }
+  #loading.hidden{ opacity:0; pointer-events:none; }
+  #loading::after{
+    content:""; margin-left:14px;
+    width:8px;height:8px;border-radius:50%;
+    background:var(--cyan); box-shadow:0 0 12px var(--cyan);
+    animation:pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse{0%,100%{transform:scale(.8);opacity:.4;}50%{transform:scale(1.4);opacity:1;}}
+
+  /* === v2.4.0 Story-board narratif === */
+  #story-overlay{
+    position:fixed; left:50%; bottom:14%;
+    transform:translateX(-50%);
+    max-width:60%; min-width:480px;
+    color:#cfeaff;
+    font-family:"Segoe UI", -apple-system, sans-serif;
+    font-size:19px; line-height:1.55;
+    letter-spacing:.005em; text-align:center;
+    background:rgba(6,16,30,.82);
+    padding:20px 32px;
+    border:1px solid rgba(120,200,255,.45);
+    border-radius:2px;
+    backdrop-filter:blur(10px);
+    box-shadow:0 0 30px rgba(0,200,255,.30),
+               inset 0 0 22px rgba(0,180,255,.10);
+    opacity:0; transition:opacity .65s ease, transform .65s ease;
+    pointer-events:none;
+    z-index:10;
+    display:none;
+  }
+  #story-overlay.active{ display:block; }
+  #story-overlay.show{ opacity:1; transform:translate(-50%, -8px); }
+  #story-overlay .story-quote{
+    font-style:italic;
+    color:#dff1ff;
+    text-shadow:0 0 8px rgba(120,200,255,.4);
+  }
+  #story-overlay .story-meta{
+    margin-top:10px;
+    font-size:10.5px;
+    letter-spacing:.18em;
+    color:#7ad1ff;
+    text-transform:uppercase;
+    opacity:.7;
+  }
+  #story-overlay .story-beat{
+    position:absolute; top:8px; right:14px;
+    font-family:Consolas, monospace;
+    font-size:9.5px; letter-spacing:.15em;
+    color:rgba(120,200,255,.6);
+  }
+
+  /* v0.7.0 — Mini-core Friday CACHÉ : ProjetEduc n'est pas Friday, retiré pour clarté
+     (incident screenshot author 14/05). Le JS qui le manipule reste no-op visuel. */
+  #mini-core{
+    display: none !important;
+  }
+  /* Anciens styles conservés inertes pour compat JS */
+  #mini-core-legacy{
+    position:fixed;
+    right:20px; bottom:74px;
+    width:96px; height:118px;
+    z-index:6;
+    opacity:0;
+    pointer-events:none;
+  }
+  #mini-core.active{ opacity:1; transform:translateY(0) scale(1); }
+  #mini-core .mc-label{
+    text-align:center;
+    font-family:Consolas,monospace;
+    font-size:8.5px;
+    letter-spacing:.22em;
+    color:#7ad1ff;
+    margin-top:2px;
+    text-shadow:0 0 6px rgba(120,200,255,.7);
+    text-transform:uppercase;
+  }
+  #mini-core .mc-halo{
+    transform-origin:center;
+    animation:mcBreathe 3.6s ease-in-out infinite;
+  }
+  @keyframes mcBreathe{
+    0%,100%{ transform:scale(1); opacity:.85; }
+    50%    { transform:scale(1.06); opacity:1; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">🚀 On part dans l'espace…</div>
+
+<div id="stage"></div>
+
+<!-- v0.8.3 — Branding tech Jarvis retiré pour audience enfant 6-17 ans.
+     hud-version + hud-mode + hud-tip cachés via display:none (DOM préservé pour le code legacy). -->
+<div class="hud" id="hud-version" style="display:none;">JARVIS · COSMOS POC v2.7.0 — Transitions cinéma</div>
+<div class="hud" id="hud-fps" style="display:none;">FPS — <br/>DRAW —</div>
+<div class="hud" id="hud-mode" style="display:none;">MODE · HOLO-SPLIT</div>
+<div class="hud" id="hud-tip" style="display:none;">Souris : drag orbiter · molette : zoom · clic planète : focus</div>
+
+<div id="mission-panel">
+  <div class="ttl">▸ MISSION PANEL</div>
+  <div class="row"><span>LAT</span><span id="mp-lat">45.78° N</span></div>
+  <div class="row"><span>LON</span><span id="mp-lon">3.08° E</span></div>
+  <div class="row"><span>ALT</span><span id="mp-alt">~6 371 km</span></div>
+  <div class="row"><span>UTC</span><span id="mp-utc">--:--:--</span></div>
+  <div class="row"><span>LOCAL</span><span id="mp-local">--:--</span></div>
+  <div class="row"><span>PHASE</span><span id="mp-phase">JOUR</span></div>
+  <div class="uplink">UPLINK STABLE · CLAUDE 4.7</div>
+</div>
+
+<div id="cosmos-toolbar">
+  <button id="cb-reset">⊙ Reset view</button>
+  <button id="cb-orbits" class="on">◯ Orbites</button>
+  <button id="cb-align" title="Aligne les planètes sur une ligne horizontale pour comparer leurs tailles à l'échelle (planches scolaires NASA). Cycle diameter / distance / gravity.">⫶ Comparer tailles</button>
+  <button id="cb-sun">☀ Soleil</button>
+</div>
+
+<div id="sun-cap-badge">⚠ SOLEIL ÉCHELLE PLAFONNÉE — vrai diamètre = 109× la Terre</div>
+<div id="lagrange-badge" style="position:fixed;left:18px;top:62%;transform:translateY(-50%);color:#66ffff;font-family:'Consolas',monospace;font-size:10px;letter-spacing:.1em;padding:6px 9px;background:rgba(8,30,50,.6);border:1px solid rgba(102,255,255,.5);text-shadow:0 0 6px rgba(102,255,255,.5);display:none;z-index:5">⚠ POINTS LAGRANGE — séparation amplifiée x10 pour lisibilité (L1/L2 réels = 0.01 UA)</div>
+<style>#lagrange-badge.active{display:block !important;}</style>
+
+<!-- Cosmos panel (4 onglets) -->
+<div id="cosmos-panel">
+  <div class="header">
+    <div>
+      <h2 id="cp-title">— SÉLECTIONNEZ —</h2>
+      <div class="subt" id="cp-subtitle">Explore les planètes du système solaire ✨</div>
+    </div>
+    <button class="close-btn" id="cp-close" title="Fermer">×</button>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-pane="fiche">Fiche</button>
+    <button class="tab" data-pane="carto">Cartographie</button>
+    <button class="tab" data-pane="chrono">Chronos</button>
+    <button class="tab" data-pane="window">Depuis votre fenêtre</button>
+  </div>
+  <div class="tab-content">
+    <div class="pane active" id="pane-fiche">
+      <div id="fiche-content">Sélectionnez un corps céleste.</div>
+    </div>
+    <div class="pane" id="pane-carto">
+      <div id="carto-content"></div>
+    </div>
+    <div class="pane" id="pane-chrono">
+      <div id="chrono-content"></div>
+    </div>
+    <div class="pane" id="pane-window">
+      <div id="window-content"></div>
+    </div>
+  </div>
+</div>
+
+<div id="controls">
+  <button class="btn active" id="btn-holo">◊ MODE HOLO-SPLIT</button>
+  <button class="btn" id="btn-earth">⊕ MODE EARTH 3D</button>
+  <button class="btn" id="btn-cosmos">✦ MODE COSMOS</button>
+</div>
+
+<!-- v2.3.0 Mini-core Friday : présence orbitale en mode cosmos -->
+<div id="mini-core" aria-hidden="true">
+  <svg viewBox="0 0 100 100" width="96" height="96">
+    <defs>
+      <radialGradient id="mc-grad-core" cx="50%" cy="45%" r="55%">
+        <stop offset="0%"   stop-color="#bfe0ff" stop-opacity="0.95"/>
+        <stop offset="55%"  stop-color="#3da9ff" stop-opacity="0.85"/>
+        <stop offset="100%" stop-color="#0a3a78" stop-opacity="0.0"/>
+      </radialGradient>
+      <filter id="mc-blur" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="1.2"/>
+      </filter>
+    </defs>
+    <!-- Anneau extérieur respiration -->
+    <g class="mc-halo">
+      <circle cx="50" cy="50" r="36" fill="none"
+              stroke="rgba(120,200,255,.32)" stroke-width="0.7"/>
+      <circle cx="50" cy="50" r="44" fill="none"
+              stroke="rgba(120,200,255,.16)" stroke-width="0.5"/>
+    </g>
+    <!-- Cloud de points 3D (généré JS) -->
+    <g id="mc-points" filter="url(#mc-blur)"></g>
+    <!-- Noyau central -->
+    <circle cx="50" cy="50" r="13" fill="url(#mc-grad-core)"/>
+    <circle cx="50" cy="50" r="6" fill="rgba(255,255,255,.55)"/>
+  </svg>
+  <div class="mc-label" aria-hidden="true">·</div>
+</div>
+
+<div id="glitch-overlay"></div>
+<div id="warp-overlay"></div>
+
+<script type="importmap">
+{
+  "imports":{
+    "three":"https://unpkg.com/three@0.180.0/build/three.module.js",
+    "three/addons/":"https://unpkg.com/three@0.180.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls }       from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer }      from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }          from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass }     from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass }          from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass }          from 'three/addons/postprocessing/OutputPass.js';
+
+// ============================================================
+// VERSION POC v1.0.0 — JARVIS COSMOS — "MODULE B1 SOLAIRE INTERNE"
+//   - Mode COSMOS : Soleil + Mercure + Vénus + Terre + Mars
+//   - 8 tools cosmos_* exposes via window.cosmos.*
+//   - Helper createPlanet(spec) factorise atmosphere + texture + orbit
+//   - Helper createSun() ShaderMaterial fresnel + corona procédurale
+//   - Dict PLANETS_RENDER semi-log (radii artistiques + orbites unités scene)
+//   - Fenêtre HUD glassmorphism trapèze 4 onglets
+//   - cosmos_align_horizontal mode 'cap visual' (Soleil cappé + badge)
+//   - Test live via _bshot.py reload v1.0
+// ============================================================
+const POC_VERSION = '2.8.5';
+console.log('[Cosmos POC] v' + POC_VERSION + ' — "Align taille" → "Comparer tailles" + masquage HUD zone-gauche en embedded (hud-version, time-hud, hud-mode) pour éviter collision LeftBand Jarvis. v2.8.4 = boot direct cosmos.');
+
+// --------------- BOOT ---------------
+const stage = document.getElementById('stage');
+// v1.21.2 — preserveDrawingBuffer:true permet au HUD PC parent (via iframe.
+// contentDocument.querySelector('canvas').toDataURL()) de capturer le canvas
+// pour streaming vers mobile. Sinon WebGL canvas cleared après chaque frame
+// → toDataURL retourne du noir (bug rapporté author APK v1.21.1).
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance', preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+stage.appendChild(renderer.domElement);
+
+const scene  = new THREE.Scene();
+// near=0.1 (Codex reco anti z-fighting) · far=5000 pour starfield grand R
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 5000);
+camera.position.set(0, 0, 6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 1.6;
+controls.maxDistance = 200;          // étendu pour mode cosmos
+controls.enablePan = false;
+
+// --------------- LIGHTS ---------------
+const ambient = new THREE.AmbientLight(0x6a8eb5, 1.6);
+scene.add(ambient);
+const hemi = new THREE.HemisphereLight(0xa0c4e8, 0x1a2640, 0.45);
+scene.add(hemi);
+const sunLight = new THREE.DirectionalLight(0xfff5e1, 1.4);
+sunLight.position.set(5, 2.5, 4);
+scene.add(sunLight);
+const fillLight = new THREE.DirectionalLight(0x88aaff, 0.45);
+fillLight.position.set(-5, -1, -3);
+scene.add(fillLight);
+
+// PointLight au centre du système solaire (utilisé en mode cosmos)
+const cosmosSunLight = new THREE.PointLight(0xfff0c8, 3.0, 0, 1.4);
+cosmosSunLight.position.set(0,0,0);
+scene.add(cosmosSunLight);
+
+// --------------- LAYERS (selective bloom) ---------------
+const LAYER_BLOOM = 1;
+const bloomLayer = new THREE.Layers();
+bloomLayer.set(LAYER_BLOOM);
+
+// --------------- HOLO SPHERE (centre, bleu saphir) — repris v0.10 ---------------
+const HOLO_R = 1.4;
+const holoGroup = new THREE.Group();
+scene.add(holoGroup);
+
+const HOLO_POINTS = 9000;
+const holoGeom = new THREE.BufferGeometry();
+const holoPos  = new Float32Array(HOLO_POINTS * 3);
+const holoCol  = new Float32Array(HOLO_POINTS * 3);
+for(let i=0; i<HOLO_POINTS; i++){
+  let x,y,z,d2;
+  do{ x = Math.random()*2-1; y = Math.random()*2-1; z = Math.random()*2-1; d2 = x*x+y*y+z*z; } while(d2>1 || d2<.65);
+  const r = HOLO_R / Math.sqrt(d2);
+  holoPos[i*3]   = x * r * (0.97 + Math.random()*0.06);
+  holoPos[i*3+1] = y * r * (0.97 + Math.random()*0.06);
+  holoPos[i*3+2] = z * r * (0.97 + Math.random()*0.06);
+  const t = Math.random();
+  holoCol[i*3]   = 0.06 + t*0.12;
+  holoCol[i*3+1] = 0.32 + t*0.18;
+  holoCol[i*3+2] = 0.85 + t*0.15;
+}
+holoGeom.setAttribute('position', new THREE.BufferAttribute(holoPos, 3));
+holoGeom.setAttribute('color',    new THREE.BufferAttribute(holoCol, 3));
+const holoMat = new THREE.PointsMaterial({
+  size: 0.026, vertexColors: true, transparent: true, opacity: 0.85,
+  blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+});
+const holoPoints = new THREE.Points(holoGeom, holoMat);
+holoGroup.add(holoPoints);
+
+const haloGeom = new THREE.SphereGeometry(HOLO_R*1.18, 48, 48);
+const haloMat  = new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, blending: THREE.AdditiveBlending,
+  uniforms:{ uTime:{value:0}, uColor:{value:new THREE.Color(0x3da9ff)} },
+  vertexShader:`varying vec3 vN; void main(){ vN = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`uniform float uTime; uniform vec3 uColor; varying vec3 vN; void main(){
+    float fres = pow(1.0 - abs(vN.z), 3.0);
+    float pulse = 0.85 + 0.15*sin(uTime*2.0);
+    gl_FragColor = vec4(uColor * fres * pulse * 0.4, fres*0.35);
+  }`
+});
+const halo = new THREE.Mesh(haloGeom, haloMat);
+halo.layers.enable(LAYER_BLOOM);
+holoGroup.add(halo);
+
+// --------------- ATMOSPHERE PALETTES (repris v0.10) ---------------
+const ATMOSPHERE_PALETTES = {
+  earth:   { day: '#3399CC', night: '#001A33', signature: '#00FFD3' },
+  mars:    { day: '#cc6633', night: '#1a0a05', signature: '#ff8855' },
+  venus:   { day: '#e6c688', night: '#2a1a08', signature: '#ffe2a8' },
+  jupiter: { day: '#cc9966', night: '#1a1308', signature: '#ffcc88' },
+  saturn:  { day: '#dab87a', night: '#2a1f0a', signature: '#f5d99c' },
+  neptune: { day: '#3a5a99', night: '#0a1530', signature: '#5588cc' },
+  uranus:  { day: '#7ad9d9', night: '#0a2a2a', signature: '#aaffff' },
+  mercury: { day: '#8a8580', night: '#0a0a08', signature: '#c8c4bf' },
+  sun:     { day: '#ffd36a', night: '#ff8c20', signature: '#fff5b0' },
+};
+
+// --------------- ATMOSPHERE SHADERS (repris v0.10 puis ré-utilisable) ---------------
+const ATMO_VERTEX = `
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  void main(){
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPos.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+const ATMO_FRAGMENT = `
+  precision highp float;
+  uniform vec3 uSunDirection;
+  uniform vec3 uDayColor;
+  uniform vec3 uNightColor;
+  uniform vec3 uSignatureColor;
+  uniform float uIntensity;
+  uniform float uAlpha;
+  uniform float uRimPower;
+  uniform float uFalloff;
+  uniform float uNightBoost;
+  uniform float uSunsetBoost;
+  uniform float uSignatureMix;
+  uniform float uAlphaCap;
+  uniform float uNightFloor;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  void main(){
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    vec3 L = normalize(uSunDirection);
+    float viewDot = clamp(dot(N, V), 0.0, 1.0);
+    float limb = pow(1.0 - viewDot, uRimPower);
+    float softLimb = smoothstep(0.05, 1.0, limb);
+    float sunDot = dot(N, L);
+    float day = smoothstep(-0.15, 0.45, sunDot);
+    float terminator = 1.0 - abs(smoothstep(-0.35, 0.35, sunDot) * 2.0 - 1.0);
+    vec3 baseColor = mix(uNightColor * uNightBoost, uDayColor, day);
+    baseColor += uDayColor * terminator * uSunsetBoost;
+    baseColor = mix(baseColor, uSignatureColor,
+                    uSignatureMix * softLimb * day * (0.4 + 0.6 * terminator));
+    float horizonFade = pow(clamp(1.0 - viewDot, 0.0, 1.0), uFalloff);
+    float alpha = horizonFade * softLimb * uAlpha;
+    alpha *= mix(uNightFloor, 1.0, day);
+    alpha = clamp(alpha, 0.0, uAlphaCap);
+    vec3 color = baseColor * uIntensity * alpha;
+    gl_FragColor = vec4(color, alpha);
+  }
+`;
+function makeAtmoLayer(planetRadius, scaleFactor, palette, params){
+  const geom = new THREE.SphereGeometry(planetRadius * scaleFactor, 96, 96);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.BackSide,
+    toneMapped: false,
+    uniforms: {
+      uSunDirection:   { value: new THREE.Vector3(1, 0, 0).normalize() },
+      uDayColor:       { value: new THREE.Color(palette.day) },
+      uNightColor:     { value: new THREE.Color(palette.night) },
+      uSignatureColor: { value: new THREE.Color(palette.signature) },
+      uIntensity:      { value: params.intensity },
+      uAlpha:          { value: params.alpha },
+      uRimPower:       { value: params.rimPower },
+      uFalloff:        { value: params.falloff },
+      uNightBoost:     { value: params.nightBoost },
+      uSunsetBoost:    { value: params.sunsetBoost },
+      uSignatureMix:   { value: params.signatureMix },
+      uAlphaCap:       { value: params.alphaCap },
+      uNightFloor:     { value: params.nightFloor },
+    },
+    vertexShader: ATMO_VERTEX,
+    fragmentShader: ATMO_FRAGMENT,
+  });
+  return new THREE.Mesh(geom, mat);
+}
+function createAtmosphere(planetRadius, palette){
+  const inner = makeAtmoLayer(planetRadius, 1.025, palette, {
+    intensity:1.50, alpha:0.52, rimPower:3.4, falloff:2.0,
+    nightBoost:0.55, sunsetBoost:0.55, signatureMix:0.30,
+    alphaCap:0.70, nightFloor:0.03,
+  });
+  inner.userData.atmoLayer = 'inner';
+  const outer = makeAtmoLayer(planetRadius, 1.07, palette, {
+    intensity:1.10, alpha:0.20, rimPower:1.8, falloff:1.3,
+    nightBoost:0.40, sunsetBoost:0.30, signatureMix:0.0,
+    alphaCap:0.32, nightFloor:0.0,
+  });
+  outer.userData.atmoLayer = 'outer';
+  return [inner, outer];
+}
+function syncAtmoSun(group, sunDir){
+  group.traverse(obj => {
+    if(obj.material && obj.material.uniforms && obj.material.uniforms.uSunDirection){
+      obj.material.uniforms.uSunDirection.value.copy(sunDir);
+    }
+  });
+}
+
+// --------------- COSMOS DATA (mirror data/cosmos_bodies.json) ---------------
+const COSMOS_BODIES = [
+  { id:"sun",     name:"Soleil",  type:"star",   palette:"sun",     render:{r:5.0, orb:0},
+    radius_km:696340, gravity_ms2:274.0, distance_sun_au:0, orbit_days:0, rotation_hours:609.12,
+    moons:[], atmosphere:["H","He"], temperature_c:{min:5500,mean:5778,max:15000000},
+    facts:[
+      "99.86 % de la masse du système solaire vient du Soleil.",
+      "Sa lumière met 8 minutes 20 secondes pour atteindre la Terre.",
+      "Surface 5778 K. Cœur 15 millions de K — fusion H→He en continu."
+    ],
+    missions:["Parker Solar Probe 2018","Solar Orbiter 2020"],
+    story:"Le Soleil n'est pas un astre, c'est un réacteur à fusion contrôlé par sa propre gravité. Il convertit 4 millions de tonnes de matière en énergie chaque seconde — l'équivalent de 27 milliards de bombes Hiroshima par seconde. Sa stabilité est ce qui permet la vie : 4.5 milliards d'années de fonctionnement constant à ±0.1%."
+  },
+  { id:"mercury", name:"Mercure", type:"planet", palette:"mercury", render:{r:0.38, orb:9},
+    radius_km:2439.7, gravity_ms2:3.7, distance_sun_au:0.387, orbit_days:87.97, rotation_hours:1407.5,
+    moons:[], atmosphere:["O","Na","H","He"], temperature_c:{min:-173,mean:167,max:427},
+    facts:[
+      "Une journée solaire dure 176 jours terrestres — plus longue que son année.",
+      "Écart de température jour/nuit : 600°C, le plus extrême du système.",
+      "Cœur de fer : 60% du volume — densité comparable à la Terre malgré sa taille."
+    ],
+    missions:["Mariner 10 1974","MESSENGER 2011","BepiColombo 2025"],
+    story:"Mercure est un cœur sans chair. Le manteau silicaté qu'on attendrait sur une planète tellurique a été en grande partie arraché — probablement par un impact géant à la naissance du système. Ce qu'il reste : un noyau de fer démesuré sous une croûte fine, criblé de cratères figés depuis 4 milliards d'années."
+  },
+  { id:"venus",   name:"Vénus",   type:"planet", palette:"venus",   render:{r:0.95, orb:13},
+    radius_km:6051.8, gravity_ms2:8.87, distance_sun_au:0.723, orbit_days:224.7, rotation_hours:-5832.5,
+    moons:[], atmosphere:["CO2","N2","SO2"], temperature_c:{min:462,mean:464,max:471},
+    facts:[
+      "Atmosphère 92× plus dense que la Terre — assez pour écraser un sous-marin.",
+      "Tourne sur elle-même à l'envers en 243 jours (rotation rétrograde).",
+      "À 50 km d'altitude, pression = 1 atm terrestre — base humaine flottante possible."
+    ],
+    missions:["Venera 7 1970","Magellan 1990","Akatsuki 2015"],
+    story:"Vénus n'est pas une planète, c'est une chambre de pression. L'atmosphère est 92 fois plus dense que la vôtre, assez pour écraser un sous-marin. La température fait fondre le plomb : 468 °C. Pourtant à 50 km d'altitude, la pression est exactement d'1 atmosphère terrestre — le seul endroit du système solaire où une base humaine flottante n'aurait besoin que d'un blindage contre l'acide sulfurique."
+  },
+  { id:"earth",   name:"Terre",   type:"planet", palette:"earth",   render:{r:1.0, orb:17},
+    radius_km:6371.0, gravity_ms2:9.81, distance_sun_au:1.0, orbit_days:365.25, rotation_hours:23.93,
+    moons:["Lune"], atmosphere:["N2","O2","Ar","CO2"], temperature_c:{min:-89,mean:15,max:56.7},
+    facts:[
+      "Seule planète connue avec eau liquide stable en surface.",
+      "Champ magnétique généré par noyau externe de fer fondu — protège du vent solaire.",
+      "Inclinaison axiale 23.5° — origine des saisons."
+    ],
+    missions:["Apollo 1969-1972","ISS depuis 1998","Artemis programme"],
+    story:"La Terre est statistiquement improbable. Distance précise du Soleil pour de l'eau liquide. Lune assez grande pour stabiliser l'inclinaison axiale. Champ magnétique actif depuis 4 milliards d'années. Plaques tectoniques recyclant le carbone atmosphérique. Et au milieu de tout ça : 8 milliards de capteurs biologiques qui se demandent s'ils sont seuls."
+  },
+  { id:"mars",    name:"Mars",    type:"planet", palette:"mars",    render:{r:0.62, orb:21},
+    radius_km:3389.5, gravity_ms2:3.71, distance_sun_au:1.524, orbit_days:686.98, rotation_hours:24.62,
+    moons:["Phobos","Deimos"], atmosphere:["CO2","N2","Ar"], temperature_c:{min:-125,mean:-63,max:20},
+    facts:[
+      "Olympus Mons : 21.9 km de haut — plus grand volcan connu.",
+      "Vallée Marineris : 4000 km, 200 km large, 7 km profond — 10× le Grand Canyon.",
+      "Atmosphère 0.6% celle de la Terre — eau liquide impossible (sublimation directe)."
+    ],
+    missions:["Viking 1976","Curiosity 2012","Perseverance 2021","Tianwen-1 2021"],
+    story:"Mars a tout perdu. Il y a 4 milliards d'années, elle avait une atmosphère dense, des océans, peut-être de la vie microbienne. Puis son noyau s'est figé, le champ magnétique est tombé, le vent solaire a dépouillé l'atmosphère molécule par molécule. Ce qui reste : un désert glacé sous une pression de 600 pascals — moins que le vide d'un tube cathodique. Mais sous la surface, l'eau persiste sous forme de glace. C'est pour ça qu'on y retourne."
+  },
+  // B2 — Géantes gazeuses
+  { id:"jupiter", name:"Jupiter", type:"planet", palette:"jupiter", render:{r:3.0, orb:30},
+    radius_km:69911, gravity_ms2:24.79, distance_sun_au:5.204, orbit_days:4332.59, rotation_hours:9.93,
+    moons:["Io","Europa","Ganymède","Callisto","+91 autres"], atmosphere:["H2","He","CH4"], temperature_c:{min:-145,mean:-110,max:-108},
+    facts:[
+      "Plus grosse planète : 318× la masse de la Terre, 2.5× la masse de toutes les autres planètes réunies.",
+      "Grande Tache Rouge : tempête anticyclonique de 2-3× la Terre, observée depuis 1665.",
+      "Champ magnétique 14× plus fort que celui de la Terre — le plus puissant des planètes."
+    ],
+    missions:["Pioneer 10 1973","Voyager 1979","Galileo 1995","Juno 2016"],
+    story:"Jupiter est ce qui reste d'une étoile ratée. À 13 fois sa masse actuelle, la fusion de l'hydrogène se serait amorcée et le système aurait deux soleils. Au lieu de ça : la plus grande planète, une atmosphère d'hydrogène et hélium qui plonge sur 50 000 km avant d'atteindre une couche d'hydrogène métallique liquide, puis un noyau dont on ne sait pas vraiment s'il est solide. Ses bandes alternées de nuages tournent à des vitesses différentes — un jet stream perpétuel à 600 km/h."
+  },
+  { id:"saturn",  name:"Saturne", type:"planet", palette:"saturn",  render:{r:2.55, orb:39}, rings:{innerR:1.25, outerR:2.30, tilt_deg:26.7},
+    radius_km:58232, gravity_ms2:10.44, distance_sun_au:9.583, orbit_days:10759.22, rotation_hours:10.66,
+    moons:["Titan","Encelade","Mimas","Téthys","Dioné","Rhéa","+140 autres"], atmosphere:["H2","He"], temperature_c:{min:-178,mean:-140,max:-139},
+    facts:[
+      "Anneaux : 280 000 km de diamètre, 10 m d'épaisseur — fines comme une feuille de papier à l'échelle.",
+      "99.9% glace d'eau pure + 0.1% poussière silicatée. Visibles depuis Terre avec une lunette de débutant.",
+      "Densité 0.687 g/cm³ — plus légère que l'eau. Théoriquement, Saturne flotterait."
+    ],
+    missions:["Pioneer 11 1979","Voyager 1980-81","Cassini-Huygens 1997-2017"],
+    story:"Saturne, vu depuis la Terre, c'est une bague suspendue dans le noir. De près, c'est plus brutal : les anneaux ne sont pas une structure solide mais un milliard de blocs de glace orbitant en formation, recyclés en permanence par les forces de marée des lunes bergères. Cassini a plongé dans Saturne en 2017 pour éviter de contaminer Encelade — qui a un océan d'eau liquide sous sa croûte, et de la chimie organique en sortie. La meilleure adresse pour la vie ailleurs n'est peut-être pas Mars."
+  },
+  { id:"uranus",  name:"Uranus",  type:"planet", palette:"uranus",  render:{r:1.65, orb:49},
+    radius_km:25362, gravity_ms2:8.69, distance_sun_au:19.165, orbit_days:30688.5, rotation_hours:-17.24,
+    moons:["Titania","Obéron","Umbriel","Ariel","Miranda","+22 autres"], atmosphere:["H2","He","CH4"], temperature_c:{min:-224,mean:-195,max:-190},
+    facts:[
+      "Tourne sur le côté : axe incliné à 97.77° — pôle pointe vers le Soleil pendant 42 ans terrestres.",
+      "Couleur cyan due au méthane qui absorbe le rouge.",
+      "Découverte 1781 par William Herschel — première planète découverte au télescope."
+    ],
+    missions:["Voyager 2 1986 (seule visite, 81 000 km)"],
+    story:"Uranus est l'orphelin du système. Une seule sonde l'a visitée, brièvement, en 1986. Tout ce qu'on sait, on le doit à Voyager 2 et à Hubble. Sa rotation couchée vient probablement d'un impact géant à la formation. Conséquence : son cycle de saisons dure 84 ans, dont 42 ans d'été continu et 42 ans de nuit polaire. Mission Uranus Orbiter and Probe priorisée pour les années 2030 — voyage de 13 ans."
+  },
+  { id:"neptune", name:"Neptune", type:"planet", palette:"neptune", render:{r:1.60, orb:58},
+    radius_km:24622, gravity_ms2:11.15, distance_sun_au:30.07, orbit_days:60182, rotation_hours:16.11,
+    moons:["Triton","Néréide","Naïade","+13 autres"], atmosphere:["H2","He","CH4"], temperature_c:{min:-224,mean:-200,max:-195},
+    facts:[
+      "Vents les plus violents du système solaire : 2 100 km/h dans la haute atmosphère.",
+      "Découverte par calcul (perturbations Uranus) avant observation visuelle — Le Verrier 1846.",
+      "Émet 2.6× plus de chaleur qu'elle n'en reçoit du Soleil — source interne mal comprise."
+    ],
+    missions:["Voyager 2 1989 (seule visite)"],
+    story:"Neptune marque la fin du système planétaire classique. Au-delà, c'est la ceinture de Kuiper et l'espace interstellaire. Sa couleur bleue intense, plus saturée qu'Uranus, vient toujours du méthane mais avec une chimie atmosphérique mal comprise. Voyager 2 y a vu des nuages qui filent à 2 100 km/h — 5× la vitesse du son terrestre — sans qu'on comprenne d'où vient cette énergie : Neptune reçoit 1/900 de l'éclairement solaire de la Terre."
+  },
+];
+
+// B2 — Lunes (orbitent autour d'un parent planète)
+const COSMOS_MOONS = [
+  { id:"moon",   name:"Lune",   parent:"earth",   palette:"mercury", render:{r:0.27, orbLocal:1.8},
+    radius_km:1737.4, gravity_ms2:1.62, distance_parent_km:384400, orbit_days:27.32, rotation_hours:655.7,
+    atmosphere:[], temperature_c:{min:-173,mean:-23,max:127},
+    facts:[
+      "Verrouillée gravitationnellement : la même face est toujours tournée vers la Terre.",
+      "S'éloigne de la Terre de 3.8 cm/an — il y a 4 milliards d'années, elle était 16× plus proche.",
+      "Origine : impact géant Théia × proto-Terre il y a 4.5 milliards d'années."
+    ],
+    missions:["Apollo 11 1969","Chang'e 4 2019 (face cachée)","Artemis 3 2027 (prévu)"],
+    story:"La Lune est l'objet le plus visité par l'homme après la Terre. 12 humains y ont marché. Sans elle, l'inclinaison axiale de la Terre serait chaotique, les saisons imprévisibles. Sa stabilisation gravitationnelle a probablement permis l'évolution de la vie complexe."
+  },
+  { id:"phobos", name:"Phobos", parent:"mars",    palette:"mercury", render:{r:0.10, orbLocal:1.4},
+    radius_km:11.27, gravity_ms2:0.0057, distance_parent_km:9376, orbit_days:0.319, rotation_hours:7.66,
+    atmosphere:[], temperature_c:{min:-112,mean:-40,max:0},
+    facts:[
+      "Orbite Mars en 7h39 — plus vite que Mars ne tourne : se lève à l'ouest, se couche à l'est.",
+      "S'écrase sur Mars dans 50 millions d'années (orbite décroît de 1.8 m par siècle).",
+      "Forme irrégulière 27×22×18 km — probablement un astéroïde capturé."
+    ],
+    missions:["Mariner 9 1971","MMX 2026 (Japan, retour échantillon prévu)"],
+    story:"Phobos est condamné. Trop proche de Mars, ses forces de marée le déforment. Soit il se brisera en anneau, soit il s'écrasera. Dans les deux cas, dans 50 millions d'années, le ciel martien sera différent."
+  },
+  { id:"deimos", name:"Deimos", parent:"mars",    palette:"mercury", render:{r:0.07, orbLocal:2.1},
+    radius_km:6.2, gravity_ms2:0.003, distance_parent_km:23463, orbit_days:1.262, rotation_hours:30.3,
+    atmosphere:[], temperature_c:{min:-112,mean:-40,max:0},
+    facts:[
+      "Plus petite lune connue : 15×12×11 km — surface totale équivalente à Genève.",
+      "Orbite quasi-stationnaire dans le ciel martien (4 jours de présence visible).",
+      "S'éloigne lentement de Mars — finira par s'échapper."
+    ],
+    missions:["Viking 1977"],
+    story:"Deimos passe presque inaperçu : un caillou de 12 km, vu de Mars il a la taille de Vénus vue de la Terre. Considéré comme un futur point d'ancrage pour des missions martiennes — gravité quasi nulle, position stratégique."
+  },
+  { id:"io",     name:"Io",     parent:"jupiter", palette:"venus",   render:{r:0.30, orbLocal:4.0},
+    radius_km:1821.6, gravity_ms2:1.796, distance_parent_km:421700, orbit_days:1.769, rotation_hours:42.46,
+    atmosphere:["SO2"], temperature_c:{min:-183,mean:-163,max:1700},
+    facts:[
+      "Corps le plus volcaniquement actif du système solaire — 400+ volcans actifs simultanément.",
+      "Forces de marée Jupiter+Europa+Ganymède pétrissent l'intérieur en permanence — 100m de soulèvement de surface par cycle.",
+      "Atmosphère sulfureuse SO2 cyclique : gèle dans l'ombre, sublime côté jour."
+    ],
+    missions:["Voyager 1979","Galileo 1996-2003","Juno survol 2024"],
+    story:"Io est le seul corps du système solaire où la lave en éruption dépasse celle de la Terre. Pas par chimie, par mécanique : pétrie gravitationnellement entre Jupiter et les autres lunes galiléennes, son intérieur fond en permanence. Surface jaune-orange sulfureuse, panaches sortant à 500 km de hauteur. Aucune chance pour la vie."
+  },
+  { id:"europa", name:"Europa", parent:"jupiter", palette:"earth",   render:{r:0.26, orbLocal:5.5},
+    radius_km:1560.8, gravity_ms2:1.314, distance_parent_km:671100, orbit_days:3.551, rotation_hours:85.22,
+    atmosphere:["O2"], temperature_c:{min:-220,mean:-171,max:-160},
+    facts:[
+      "Océan d'eau liquide sous une croûte de glace de 15-25 km — 2× plus d'eau que tous les océans terrestres réunis.",
+      "Surface la plus lisse du système solaire : peu de cratères, indique un renouvellement actif.",
+      "Mission Europa Clipper lancée 2024 — arrivée 2030 — cherche traces de vie."
+    ],
+    missions:["Voyager 1979","Galileo 1996-2003","Europa Clipper 2024-2030"],
+    story:"Europa est le candidat n°1 pour la vie hors Terre. Sous sa croûte glacée, un océan global d'eau liquide salée, chauffé par les forces de marée. Geysers cryovolcaniques observés par Hubble. Si la vie existe ailleurs dans le système solaire, c'est probablement ici. Europa Clipper survolera la lune 49 fois entre 2030 et 2034."
+  },
+  { id:"titan",  name:"Titan",  parent:"saturn",  palette:"venus",   render:{r:0.32, orbLocal:5.5},
+    radius_km:2574.7, gravity_ms2:1.352, distance_parent_km:1221870, orbit_days:15.95, rotation_hours:382.7,
+    atmosphere:["N2","CH4"], temperature_c:{min:-180,mean:-179,max:-178},
+    facts:[
+      "Seule lune avec atmosphère dense (1.5× la Terre) — visibilité de surface uniquement par radar.",
+      "Lacs et rivières de méthane et éthane liquides — seul endroit hors Terre avec liquides stables en surface.",
+      "Cycle hydrologique du méthane : pluies, érosion, lacs, évaporation."
+    ],
+    missions:["Voyager 1980","Cassini 2004-2017","Huygens 2005 (atterrissage)","Dragonfly 2034"],
+    story:"Titan est l'autre Terre — chimie organique sous une atmosphère dense, climat avec saisons et cycle hydrocarbures. Huygens a posé en 2005 et survécu 90 minutes : photos de cailloux ronds érodés par un liquide. Dragonfly, drone-octocopter NASA, ira y voler en 2034 — premier engin à atmosphère dense + gravité faible."
+  },
+  { id:"triton", name:"Triton", parent:"neptune", palette:"neptune", render:{r:0.25, orbLocal:4.5},
+    radius_km:1353.4, gravity_ms2:0.779, distance_parent_km:354759, orbit_days:-5.877, rotation_hours:-141.05,
+    atmosphere:["N2"], temperature_c:{min:-240,mean:-235,max:-230},
+    facts:[
+      "Seule grande lune avec orbite rétrograde — probablement un objet de la ceinture de Kuiper capturé.",
+      "Geysers d'azote liquide observés par Voyager 2 — surface géologiquement active.",
+      "Condamnée : son orbite décroît, finira en anneaux dans 3.6 milliards d'années."
+    ],
+    missions:["Voyager 2 1989 (à 40 000 km)"],
+    story:"Triton est un fugitif. Son orbite rétrograde révèle une origine externe : un objet de la ceinture de Kuiper, capturé par Neptune. Voyager 2 y a vu une surface jeune, des geysers cryovolcaniques d'azote, une atmosphère ténue. Probablement le corps le plus froid jamais visité par une sonde — 38 K, soit -235°C."
+  },
+];
+
+// PLANETS_RENDER dict (semi-log artistique, dérivé de COSMOS_BODIES)
+const PLANETS_RENDER = Object.fromEntries(COSMOS_BODIES.map(b => [b.id, {
+  radiusRender: b.render.r, orbitRender: b.render.orb, palette: b.palette
+}]));
+
+// --------------- TEXTURE LOADER (with fallback color) ---------------
+const texLoader = new THREE.TextureLoader();
+texLoader.crossOrigin = 'anonymous';
+
+// Source CC : threex.planets repo (CORS-safe via raw.githubusercontent)
+const PLANET_TEXTURE_URLS = {
+  sun:     'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/sunmap.jpg',
+  mercury: 'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/mercurymap.jpg',
+  venus:   'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/venusmap.jpg',
+  earth:   'https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg',
+  earthSpec:'https://threejs.org/examples/textures/planets/earth_specular_2048.jpg',
+  mars:    'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/marsmap1k.jpg',
+  // B2 — géantes gazeuses
+  jupiter: 'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/jupitermap.jpg',
+  saturn:  'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/saturnmap.jpg',
+  uranus:  'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/uranusmap.jpg',
+  neptune: 'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/neptunemap.jpg',
+  // B2 — lune (autres lunes = procédural couleur palette)
+  moon:    'https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/moonmap1k.jpg',
+};
+
+function loadTexOrNull(url){
+  if(!url) return null;
+  const t = texLoader.load(url, undefined, undefined, (err)=>{
+    console.warn('[texture] fail ' + url, err);
+  });
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+// --------------- EARTH (mode EARTH 3D, repris v0.10) ---------------
+const EARTH_R = 1.4;
+const earthGroup = new THREE.Group();
+earthGroup.visible = false;
+scene.add(earthGroup);
+
+const earthTex = loadTexOrNull(PLANET_TEXTURE_URLS.earth);
+const earthSpecTex = loadTexOrNull(PLANET_TEXTURE_URLS.earthSpec);
+
+const earthGeom = new THREE.SphereGeometry(EARTH_R, 96, 96);
+const earthMat  = new THREE.MeshStandardMaterial({
+  map: earthTex, roughnessMap: earthSpecTex,
+  metalness: 0.05, roughness: 0.80,
+  emissive: 0x1a3050, emissiveIntensity: 0.20,
+});
+const earth = new THREE.Mesh(earthGeom, earthMat);
+earthGroup.add(earth);
+const earthAtmoLayers = createAtmosphere(EARTH_R, ATMOSPHERE_PALETTES.earth);
+earthAtmoLayers.forEach(m => earthGroup.add(m));
+
+// --------------- COSMOS GROUP (mode COSMOS) ---------------
+const cosmosGroup = new THREE.Group();
+cosmosGroup.visible = false;
+scene.add(cosmosGroup);
+
+// Helper : createSun() — coeur lumineux saturé + halo doux purement via bloom
+// v1.0 fix author : retiré les meshs corona/flare BackSide qui créent des anneaux
+// concentriques moches. Le bloom selectif sur layer crée un halo naturel doux
+// sans bordure visible. Une seule sphère, brightness pushée pour saturer
+// l'UnrealBloom -> halo radial cohérent.
+function createSun(radius){
+  const group = new THREE.Group();
+  group.userData.bodyId = 'sun';
+
+  const sunTex = loadTexOrNull(PLANET_TEXTURE_URLS.sun);
+  const coreGeom = new THREE.SphereGeometry(radius, 96, 96);
+  // ShaderMaterial qui mixe texture + couleur saturée hot (>1.0 pour bloom)
+  const coreMat = new THREE.ShaderMaterial({
+    transparent:false, depthWrite:true,
+    toneMapped:false,
+    uniforms:{
+      uTime:{ value: 0 },
+      uMap:{ value: sunTex },
+      uHasMap:{ value: sunTex ? 1.0 : 0.0 },
+      uColorHot:{ value: new THREE.Color('#ffb135') },   // or vif (moins blanc, plus saturé)
+      uColorWarm:{ value: new THREE.Color('#ff6a10') },  // orange brûlé pour le limbe
+    },
+    vertexShader:`
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main(){
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader:`
+      precision highp float;
+      uniform float uTime;
+      uniform sampler2D uMap;
+      uniform float uHasMap;
+      uniform vec3 uColorHot;
+      uniform vec3 uColorWarm;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main(){
+        // base couleur : texture si dispo, sinon dégradé radial
+        vec3 base = mix(uColorWarm, uColorHot, 0.7);
+        if(uHasMap > 0.5){
+          vec3 tex = texture2D(uMap, vUv).rgb;
+          // texture luminance only (scalar) → recolore via uColorHot/Warm pour éviter le blanc
+          float lum = dot(tex, vec3(0.30, 0.59, 0.11));
+          base = mix(uColorWarm, uColorHot, lum) * (0.55 + 0.55*lum);
+        } else {
+          base = mix(uColorWarm, uColorHot, 0.6 + 0.4*sin(uTime*0.5));
+        }
+        // limb darkening prononcé : bord assombri vers orange brûlé (look photosphère)
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float vd = clamp(dot(N,V), 0.0, 1.0);
+        float limbDarken = 0.50 + 0.50*pow(vd, 0.7);
+        vec3 limbColor = mix(uColorWarm * 0.7, base, limbDarken);
+        // Respiration lente (0.7Hz, ±10%) + scintillement subtil (3.5Hz, ±4%)
+        float breathing = 0.92 + 0.10*sin(uTime*0.7);
+        float shimmer  = 1.0  + 0.04*sin(uTime*3.5 + vUv.x*8.0 + vUv.y*6.0);
+        vec3 col = limbColor * breathing * shimmer;
+        // clamp doux pour amorcer bloom sans cramer en blanc cassé
+        gl_FragColor = vec4(min(col * 1.0, vec3(1.05)), 1.0);
+      }
+    `,
+  });
+  const core = new THREE.Mesh(coreGeom, coreMat);
+  core.layers.enable(LAYER_BLOOM);
+  group.add(core);
+
+  group.userData.coreMat = coreMat;
+  group.userData.core = core;
+  return group;
+}
+
+// Helper : createPlanet(spec) factorise mesh + atmo + orbit ring
+function createPlanet(body){
+  const group = new THREE.Group();
+  group.userData.bodyId = body.id;
+  group.userData.body = body;
+
+  const r = body.render.r;
+  const palette = ATMOSPHERE_PALETTES[body.palette];
+
+  // Mesh planète
+  const tex = loadTexOrNull(PLANET_TEXTURE_URLS[body.id]);
+  const geom = new THREE.SphereGeometry(r, 64, 64);
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    color: tex ? 0xffffff : new THREE.Color(palette.day),
+    roughness: 0.85,
+    metalness: 0.05,
+    emissive: new THREE.Color(palette.night),
+    emissiveIntensity: 0.10,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  group.add(mesh);
+  group.userData.mesh = mesh;
+
+  // Atmosphère (Earth/Venus/Mars ont une vraie atmo, Mercure très ténue → on garde quand même légère présence visuelle)
+  const atmoLayers = createAtmosphere(r, palette);
+  atmoLayers.forEach(m => group.add(m));
+  group.userData.atmoLayers = atmoLayers;
+
+  // Position : orbite circulaire centrée Sun (plan XZ)
+  const orbDist = body.render.orb;
+  const angle = Math.random() * Math.PI * 2;
+  group.position.set(
+    Math.cos(angle) * orbDist,
+    0,
+    Math.sin(angle) * orbDist
+  );
+  group.userData.orbitDist = orbDist;
+  group.userData.orbitAngle = angle;
+  group.userData.orbitSpeed = orbDist > 0 ? (1.0 / Math.sqrt(orbDist)) * 0.04 : 0; // Kepler-like
+
+  return group;
+}
+
+// B2 — Helper : anneaux Saturne via RingGeometry + ShaderMaterial procédural
+// Bandes A/B/C + Cassini Gap (vide entre A et B autour de 0.83), fade radial, glace cristalline.
+function createSaturnRings(planetRadius, ringSpec){
+  const innerR = planetRadius * ringSpec.innerR;
+  const outerR = planetRadius * ringSpec.outerR;
+  const geom = new THREE.RingGeometry(innerR, outerR, 256, 8);
+  // RingGeometry par défaut a UV mal mappé pour cercle radial → on remappe v=0 inside, v=1 outside
+  const pos = geom.attributes.position;
+  const uv  = geom.attributes.uv;
+  for(let i=0; i<pos.count; i++){
+    const x = pos.getX(i), y = pos.getY(i);
+    const dist = Math.sqrt(x*x + y*y);
+    const v = (dist - innerR) / (outerR - innerR);
+    uv.setXY(i, v, 0.5);
+  }
+
+  const mat = new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms:{
+      uTime:{value:0},
+      uColorIce:{ value: new THREE.Color('#e6dab7') },        // glace doré pâle
+      uColorMid:{ value: new THREE.Color('#c2a972') },        // bande B principale
+      uColorDark:{ value: new THREE.Color('#7d6a48') },       // anneau C semi-transparent
+    },
+    vertexShader:`
+      varying vec2 vUv;
+      void main(){
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader:`
+      precision highp float;
+      uniform float uTime;
+      uniform vec3 uColorIce;
+      uniform vec3 uColorMid;
+      uniform vec3 uColorDark;
+      varying vec2 vUv;
+      void main(){
+        float r = vUv.x; // 0 = inner, 1 = outer
+        // Bandes Saturne (échelle radiale 0..1) :
+        //   r<0.18  : C ring semi-transparent
+        //   0.18-0.55 : B ring (le plus dense)
+        //   0.55-0.62 : Cassini gap (presque vide)
+        //   0.62-0.95 : A ring
+        //   r>0.95 : F ring (fin)
+        float opC = smoothstep(0.0, 0.18, r) * 0.40;
+        float opB = smoothstep(0.18, 0.22, r) * (1.0 - smoothstep(0.55, 0.58, r)) * 0.95;
+        float opCass = (1.0 - smoothstep(0.55, 0.58, r)) * smoothstep(0.62, 0.65, r) * 0.0; // gap
+        float opA = smoothstep(0.62, 0.66, r) * (1.0 - smoothstep(0.93, 0.97, r)) * 0.75;
+        float opF = smoothstep(0.95, 0.97, r) * (1.0 - smoothstep(0.98, 1.0, r)) * 0.55;
+        float alpha = max(max(opC, opB), max(opA, opF));
+        // Couleur : C dark, B/A mid-ice, F glacé
+        vec3 col = mix(uColorDark, uColorMid, smoothstep(0.05, 0.30, r));
+        col = mix(col, uColorIce, smoothstep(0.55, 0.85, r));
+        // Variations radiales subtiles (bands of ringlets)
+        float bands = 0.85 + 0.15*sin(r * 220.0);
+        col *= bands;
+        alpha *= 0.92;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  const ring = new THREE.Mesh(geom, mat);
+  // Inclinaison : RingGeometry est dans le plan XY, on veut XZ + tilt
+  ring.rotation.x = Math.PI / 2;
+  ring.rotation.y = ringSpec.tilt_deg * Math.PI / 180;
+  ring.userData.atmoLayer = 'ring'; // pour exclure du raycasting click planet
+  ring.userData.ringMat = mat;
+  return ring;
+}
+
+// B2 — Helper : createMoon(moonSpec, parentGroup) — lune en orbite locale autour parent
+// Hierarchie: parentGroup → moonOrbitPivot (rotation orbitale) → moonGroup (mesh + atmo si applicable)
+function createMoon(moonSpec){
+  const moonGroup = new THREE.Group();
+  moonGroup.userData.bodyId = moonSpec.id;
+  moonGroup.userData.body = moonSpec;
+  moonGroup.userData.isMoon = true;
+
+  const r = moonSpec.render.r;
+  const tex = moonSpec.id === 'moon' ? loadTexOrNull(PLANET_TEXTURE_URLS.moon) : null;
+  const palette = ATMOSPHERE_PALETTES[moonSpec.palette] || ATMOSPHERE_PALETTES.mercury;
+
+  const geom = new THREE.SphereGeometry(r, 48, 48);
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    color: tex ? 0xffffff : new THREE.Color(palette.day),
+    roughness: 0.95,
+    metalness: 0.02,
+    emissive: new THREE.Color(palette.night),
+    emissiveIntensity: 0.08,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  moonGroup.add(mesh);
+  moonGroup.userData.mesh = mesh;
+
+  // Atmosphere uniquement pour Titan (dense N2) + Europa/Triton (très ténue mais effet visuel léger)
+  if(['titan','europa','triton'].includes(moonSpec.id)){
+    const atmoLayers = createAtmosphere(r, palette);
+    atmoLayers.forEach(m => moonGroup.add(m));
+    moonGroup.userData.atmoLayers = atmoLayers;
+  }
+
+  // Position locale dans pivot — angle initial random, rayon = orbLocal
+  const orbLocal = moonSpec.render.orbLocal;
+  const angle = Math.random() * Math.PI * 2;
+  moonGroup.position.set(Math.cos(angle)*orbLocal, 0, Math.sin(angle)*orbLocal);
+  moonGroup.userData.orbitLocal = orbLocal;
+  moonGroup.userData.orbitAngle = angle;
+  // Vitesse orbitale : 1/sqrt(orbLocal) artificiel
+  moonGroup.userData.orbitSpeed = (1.0 / Math.sqrt(orbLocal)) * 0.15;
+
+  return moonGroup;
+}
+
+// Helper : ring orbital — pointillé subtil blanc-bleu glacé (style carte astro pro)
+// Boucle fermée → ajout d'un point final identique au premier pour continuité dash
+function createOrbitRing(radius, color = 0xa8c8e8){
+  const segments = 384;
+  const positions = new Float32Array((segments + 1) * 3);
+  for(let i=0; i<=segments; i++){
+    const a = (i / segments) * Math.PI * 2;
+    positions[i*3]   = Math.cos(a) * radius;
+    positions[i*3+1] = 0;
+    positions[i*3+2] = Math.sin(a) * radius;
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.LineDashedMaterial({
+    color,
+    transparent:true,
+    opacity: 0.28,
+    depthWrite:false,
+    dashSize: 0.20,
+    gapSize: 0.35,
+    linewidth: 1,
+  });
+  const line = new THREE.Line(geom, mat);
+  line.computeLineDistances();
+  return line;
+}
+
+// Build solar system (5 corps + orbits)
+const cosmosBodies = {};       // id → THREE.Group
+const cosmosOrbits = [];       // THREE.LineLoop[]
+const sunGroup = createSun(PLANETS_RENDER.sun.radiusRender);
+cosmosGroup.add(sunGroup);
+cosmosBodies['sun'] = sunGroup;
+
+['mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'].forEach(id => {
+  const body = COSMOS_BODIES.find(b => b.id === id);
+  if(!body){ console.warn('[cosmos] body not found in COSMOS_BODIES:', id); return; }
+  const planet = createPlanet(body);
+
+  // B2 — Anneaux Saturne (RingGeometry shader)
+  if(body.rings){
+    const ring = createSaturnRings(body.render.r, body.rings);
+    planet.add(ring);
+    planet.userData.ring = ring;
+  }
+
+  cosmosGroup.add(planet);
+  cosmosBodies[id] = planet;
+
+  const orbit = createOrbitRing(body.render.orb);
+  cosmosGroup.add(orbit);
+  cosmosOrbits.push(orbit);
+});
+
+// B2 — Lunes : ajoutées en CHILD du planetGroup parent (héritage rotation orbitale)
+const cosmosMoons = {};   // id → moonGroup
+COSMOS_MOONS.forEach(spec => {
+  const parentGroup = cosmosBodies[spec.parent];
+  if(!parentGroup){ console.warn('[cosmos] moon parent missing:', spec.parent); return; }
+  const moon = createMoon(spec);
+  parentGroup.add(moon);
+  cosmosMoons[spec.id] = moon;
+});
+
+// --------------- STARFIELD (repris v0.10, étendu pour cosmos) ---------------
+const STAR_COUNT = 14000;
+const starGeom = new THREE.BufferGeometry();
+const starPos  = new Float32Array(STAR_COUNT*3);
+const starCol  = new Float32Array(STAR_COUNT*3);
+const starSiz  = new Float32Array(STAR_COUNT);
+for(let i=0; i<STAR_COUNT; i++){
+  const u = Math.random()*2-1;
+  const t = Math.random()*Math.PI*2;
+  const r = Math.sqrt(1-u*u);
+  const R = 600 + Math.random()*1400;
+  starPos[i*3]   = Math.cos(t)*r*R;
+  starPos[i*3+1] = u*R;
+  starPos[i*3+2] = Math.sin(t)*r*R;
+  const k = Math.random();
+  if(k < 0.7){ starCol[i*3]=0.85+Math.random()*0.15; starCol[i*3+1]=0.92+Math.random()*0.08; starCol[i*3+2]=1.0; }
+  else if(k < 0.92){ starCol[i*3]=1.0; starCol[i*3+1]=0.95+Math.random()*0.05; starCol[i*3+2]=0.85+Math.random()*0.12; }
+  else { starCol[i*3]=1.0; starCol[i*3+1]=0.62+Math.random()*0.2; starCol[i*3+2]=0.4+Math.random()*0.2; }
+  starSiz[i] = 0.6 + Math.random()*1.6;
+}
+starGeom.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+starGeom.setAttribute('color',    new THREE.BufferAttribute(starCol, 3));
+starGeom.setAttribute('aSize',    new THREE.BufferAttribute(starSiz, 1));
+// Étoiles : 2 oscillateurs déphasés par étoile (seed via position) → scintillement
+// asynchrone, jamais synchronisé sur tout le ciel. Twinkle ±35% + alpha ±25%.
+const starMat = new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, blending: THREE.AdditiveBlending,
+  uniforms:{ uTime:{value:0} },
+  vertexShader:`attribute float aSize; varying vec3 vColor; varying float vTwinkleA; uniform float uTime;
+    void main(){
+      vColor = color;
+      vec4 mv = modelViewMatrix*vec4(position,1.);
+      // 2 fréquences différentes + seed par étoile via position — amplitude pushée
+      float seed = position.x * 0.71 + position.y * 0.43 + position.z * 0.27;
+      float fast = sin(uTime * 6.0 + seed * 7.3);
+      float slow = sin(uTime * 2.4 + seed * 3.1);
+      float twinkle = 0.45 + 0.55*fast;
+      vTwinkleA = 0.40 + 0.60*slow;
+      gl_PointSize = aSize * max(0.1, twinkle) * (340.0/-mv.z);
+      gl_Position = projectionMatrix*mv;
+    }`,
+  fragmentShader:`varying vec3 vColor; varying float vTwinkleA;
+    void main(){
+      vec2 uv = gl_PointCoord*2.0-1.0;
+      float d = dot(uv,uv);
+      if(d>1.0) discard;
+      float a = pow(1.0-d, 1.6) * vTwinkleA;
+      gl_FragColor = vec4(vColor, a);
+    }`,
+  vertexColors: true
+});
+const stars = new THREE.Points(starGeom, starMat);
+stars.visible = false;
+scene.add(stars);
+
+// =================================================================
+// B4 — CONSTELLATIONS (Orion, Grande Ourse, Cassiopée, Lyre, Croix du Sud)
+// Positions RA/Dec (radians) -> Cartesian sur sphère céleste R=1500
+// Lignes IAU = paires d'indices d'étoiles
+// =================================================================
+const CELESTIAL_R = 1500;
+const CONSTELLATIONS = {
+  orion: {
+    name: "Orion",
+    stars: [
+      ["Betelgeuse", 1.548, 0.129],
+      ["Rigel",      1.368, -0.143],
+      ["Bellatrix",  1.449, 0.111],
+      ["Saiph",      1.515, -0.168],
+      ["Alnitak",    1.494, -0.034],
+      ["Alnilam",    1.483, -0.020],
+      ["Mintaka",    1.466, -0.005],
+    ],
+    // Lignes IAU : indices de paires d'étoiles à connecter
+    lines: [[0,2],[2,6],[6,5],[5,4],[4,3],[3,1],[1,2],[0,4]],
+  },
+  ursa_major: {
+    name: "Grande Ourse",
+    stars: [
+      ["Dubhe",   2.895, 1.078],   // alpha UMa
+      ["Merak",   2.890, 0.985],
+      ["Phecda",  3.117, 0.937],
+      ["Megrez",  3.236, 0.998],
+      ["Alioth",  3.376, 0.974],
+      ["Mizar",   3.508, 0.961],
+      ["Alkaid",  3.620, 0.864],
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[3,0]],
+  },
+  cassiopeia: {
+    name: "Cassiopée",
+    stars: [
+      ["Caph",     0.041, 1.034],  // beta Cas
+      ["Schedar",  0.176, 0.984],
+      ["Gamma",    0.246, 1.061],
+      ["Ruchbah",  0.393, 1.045],
+      ["Segin",    0.510, 1.114],
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,4]], // forme W
+  },
+  lyra: {
+    name: "Lyre",
+    stars: [
+      ["Vega",     4.864, 0.677],  // alpha Lyr (étoile brillante)
+      ["Sheliak",  4.927, 0.583],
+      ["Sulafat",  4.988, 0.572],
+      ["Delta_Lyr", 4.916, 0.642],
+    ],
+    lines: [[0,3],[3,1],[1,2],[3,2]],
+  },
+};
+
+const constellationsGroup = new THREE.Group();
+constellationsGroup.visible = false;
+scene.add(constellationsGroup);
+
+function raDecToVec3(ra, dec, R){
+  return new THREE.Vector3(
+    R * Math.cos(dec) * Math.cos(ra),
+    R * Math.sin(dec),
+    R * Math.cos(dec) * Math.sin(ra)
+  );
+}
+
+// Build constellations meshes
+Object.values(CONSTELLATIONS).forEach(c => {
+  const cgrp = new THREE.Group();
+  cgrp.userData.constellationName = c.name;
+
+  // Stars : sphères lumineuses
+  const starColor = new THREE.Color('#fff5d6');
+  c.stars.forEach((s) => {
+    const [name, ra, dec] = s;
+    const pos = raDecToVec3(ra, dec, CELESTIAL_R);
+    const starGeom = new THREE.SphereGeometry(7, 16, 16);
+    const starMat = new THREE.MeshBasicMaterial({
+      color: starColor, transparent:true, opacity:0.95, toneMapped:false
+    });
+    const star = new THREE.Mesh(starGeom, starMat);
+    star.position.copy(pos);
+    star.layers.enable(LAYER_BLOOM);
+    cgrp.add(star);
+  });
+
+  // Lines IAU
+  if(c.lines && c.lines.length){
+    const linePositions = [];
+    c.lines.forEach(([a, b]) => {
+      const [, raA, decA] = c.stars[a];
+      const [, raB, decB] = c.stars[b];
+      const pA = raDecToVec3(raA, decA, CELESTIAL_R);
+      const pB = raDecToVec3(raB, decB, CELESTIAL_R);
+      linePositions.push(pA.x, pA.y, pA.z, pB.x, pB.y, pB.z);
+    });
+    const lineGeom = new THREE.BufferGeometry();
+    lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+    const lineMat = new THREE.LineBasicMaterial({
+      color: 0x00ffd3, transparent:true, opacity:0.45, depthWrite:false
+    });
+    const lines = new THREE.LineSegments(lineGeom, lineMat);
+    cgrp.add(lines);
+  }
+
+  // Label : sprite Canvas2D au centre
+  const center = c.stars.reduce((acc, s) => {
+    const v = raDecToVec3(s[1], s[2], CELESTIAL_R);
+    return acc.add(v);
+  }, new THREE.Vector3()).divideScalar(c.stars.length);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(0,255,211,0.95)';
+  ctx.font = 'bold 32px Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,255,211,0.8)';
+  ctx.shadowBlur = 16;
+  ctx.fillText(c.name.toUpperCase(), 128, 32);
+  const labelTex = new THREE.CanvasTexture(canvas);
+  const labelMat = new THREE.SpriteMaterial({ map:labelTex, transparent:true, depthWrite:false });
+  const labelSprite = new THREE.Sprite(labelMat);
+  labelSprite.position.copy(center).multiplyScalar(0.9);
+  labelSprite.scale.set(120, 30, 1);
+  cgrp.add(labelSprite);
+
+  constellationsGroup.add(cgrp);
+});
+
+// =================================================================
+// B4 — POINTS LAGRANGE Earth-Sun (L1-L5) + JWST sur L2
+// L1/L2 = ±0.17 unit de Earth (Codex confirmé pour 1 AU = 17 unit)
+// L4/L5 = ±60° sur l'orbite Earth, même rayon
+// L3 = opposé au Soleil sur orbite Earth
+// =================================================================
+const lagrangeGroup = new THREE.Group();
+lagrangeGroup.visible = false;
+cosmosGroup.add(lagrangeGroup);
+
+function buildLagrangePoints(){
+  // Suppression précédente
+  while(lagrangeGroup.children.length > 0){
+    lagrangeGroup.remove(lagrangeGroup.children[0]);
+  }
+  const earthBody = cosmosBodies['earth'];
+  if(!earthBody) return;
+  const earthPos = earthBody.position.clone();
+  const sunPos = new THREE.Vector3(0,0,0);
+  const sunToEarth = earthPos.clone().sub(sunPos);
+  const earthOrbitR = sunToEarth.length();
+  // Échelle réelle L1/L2 = 0.17 unit (1.5M km à 1 AU = 17 unit) — visuellement écrasés
+  // Pour POC pédagogique : on amplifie x10 pour voir distinctement L1, L2, JWST
+  const lagrangeOffset = 1.7; // amplifié visuellement (badge "échelle non réaliste" actif)
+
+  // L1 = entre Soleil et Terre, à 0.17 unit du côté Soleil
+  const L1 = earthPos.clone().sub(sunToEarth.clone().normalize().multiplyScalar(lagrangeOffset));
+  // L2 = au-delà de la Terre, à 0.17 unit côté opposé Soleil
+  const L2 = earthPos.clone().add(sunToEarth.clone().normalize().multiplyScalar(lagrangeOffset));
+  // L3 = opposé au Soleil sur orbite Earth (même rayon)
+  const L3 = sunPos.clone().sub(sunToEarth.clone().normalize().multiplyScalar(earthOrbitR));
+  // L4 = +60° avant Earth sur orbite (rotation autour Y)
+  const angleEarth = Math.atan2(earthPos.z, earthPos.x);
+  const angleL4 = angleEarth + Math.PI / 3;
+  const L4 = new THREE.Vector3(Math.cos(angleL4)*earthOrbitR, 0, Math.sin(angleL4)*earthOrbitR);
+  // L5 = -60° après Earth
+  const angleL5 = angleEarth - Math.PI / 3;
+  const L5 = new THREE.Vector3(Math.cos(angleL5)*earthOrbitR, 0, Math.sin(angleL5)*earthOrbitR);
+
+  // Décalages de label distincts pour éviter chevauchement visuel
+  const points = [
+    { name:'L1', pos:L1, color:0x66ffff, label:'L1',         labelOff:new THREE.Vector3( 0.0, -0.7, 0) },
+    { name:'L2', pos:L2, color:0x66ffff, label:'L2',         labelOff:new THREE.Vector3( 0.0,  0.7, 0) },
+    { name:'L3', pos:L3, color:0x66ffff, label:'L3',         labelOff:new THREE.Vector3( 0.0,  0.7, 0) },
+    { name:'L4', pos:L4, color:0x66ff99, label:'L4 (Trojan)', labelOff:new THREE.Vector3( 0.0,  0.7, 0) },
+    { name:'L5', pos:L5, color:0x66ff99, label:'L5 (Trojan)', labelOff:new THREE.Vector3( 0.0, -0.7, 0) },
+  ];
+
+  points.forEach(p => {
+    const geom = new THREE.SphereGeometry(0.18, 14, 14);
+    const mat = new THREE.MeshBasicMaterial({
+      color: p.color, wireframe: true, transparent:true, opacity:0.80, toneMapped:false
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.position.copy(p.pos);
+    mesh.layers.enable(LAYER_BLOOM);
+    lagrangeGroup.add(mesh);
+
+    // JWST sur L2 = octaèdre doré décalé légèrement à droite pour ne pas masquer L2
+    if(p.name === 'L2'){
+      const jwstGeom = new THREE.OctahedronGeometry(0.10, 0);
+      const jwstMat = new THREE.MeshBasicMaterial({ color:0xffd066, toneMapped:false });
+      const jwst = new THREE.Mesh(jwstGeom, jwstMat);
+      jwst.position.copy(p.pos).add(new THREE.Vector3(0.45, 0, 0));
+      jwst.layers.enable(LAYER_BLOOM);
+      lagrangeGroup.add(jwst);
+
+      // Label JWST séparé à droite
+      const jwstCanvas = document.createElement('canvas');
+      jwstCanvas.width = 256; jwstCanvas.height = 56;
+      const jc = jwstCanvas.getContext('2d');
+      jc.fillStyle = 'rgba(255,208,102,0.95)';
+      jc.font = 'bold 22px Consolas, monospace';
+      jc.textAlign = 'center'; jc.textBaseline = 'middle';
+      jc.shadowColor = 'rgba(255,208,102,0.6)'; jc.shadowBlur = 10;
+      jc.fillText('JWST', 128, 28);
+      const jwstTex = new THREE.CanvasTexture(jwstCanvas);
+      const jwstSpriteMat = new THREE.SpriteMaterial({ map:jwstTex, transparent:true, depthWrite:false });
+      const jwstSprite = new THREE.Sprite(jwstSpriteMat);
+      jwstSprite.position.copy(p.pos).add(new THREE.Vector3(1.3, 0, 0));
+      jwstSprite.scale.set(1.8, 0.45, 1);
+      lagrangeGroup.add(jwstSprite);
+    }
+
+    // Label principal du point Lagrange
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = `rgba(${(p.color>>16)&255},${(p.color>>8)&255},${p.color&255},0.95)`;
+    ctx.font = 'bold 26px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(102,255,255,0.6)';
+    ctx.shadowBlur = 10;
+    ctx.fillText(p.label, 128, 32);
+    const labelTex = new THREE.CanvasTexture(canvas);
+    const labelMat = new THREE.SpriteMaterial({ map:labelTex, transparent:true, depthWrite:false });
+    const sprite = new THREE.Sprite(labelMat);
+    sprite.position.copy(p.pos).add(p.labelOff);
+    sprite.scale.set(2.3, 0.55, 1);
+    lagrangeGroup.add(sprite);
+  });
+
+  // Badge "échelle non réaliste" (ajouté en HTML overlay)
+  document.getElementById('lagrange-badge')?.classList.add('active');
+}
+
+// =================================================================
+// B4 — VOIE LACTÉE : point cloud spirale logarithmique
+// 80k points dans un disque spirale + bulge central + halo sphérique
+// Activé via cosmos_galaxy_view, invisible en mode système
+// =================================================================
+const GALAXY_POINTS = 80000;
+const GALAXY_RADIUS = 1200;
+const GALAXY_THICKNESS = 80;
+const GALAXY_BULGE = 180;
+const GALAXY_ARMS = 4;
+const GALAXY_TIGHTNESS = 0.45;
+
+const galaxyGeom = new THREE.BufferGeometry();
+const galaxyPos = new Float32Array(GALAXY_POINTS * 3);
+const galaxyCol = new Float32Array(GALAXY_POINTS * 3);
+const galaxySiz = new Float32Array(GALAXY_POINTS);
+
+function colorFromPalette(t){
+  // Bras spiraux : bleu-violet en périphérie → blanc-jaune au centre
+  if(t < 0.18){ // bulge central — jaune-orange
+    return [1.0, 0.82 + Math.random()*0.15, 0.55 + Math.random()*0.20];
+  } else if(t < 0.45){ // disque inner — blanc-or
+    return [0.95, 0.92, 0.78 + Math.random()*0.20];
+  } else if(t < 0.78){ // mid disk — bleu pâle
+    return [0.65, 0.78, 0.95 + Math.random()*0.05];
+  } else { // outer arms — violet/rose
+    return [0.78 + Math.random()*0.15, 0.55, 0.92];
+  }
+}
+
+for(let i=0; i<GALAXY_POINTS; i++){
+  const isBulge = Math.random() < 0.18;
+  let x, y, z, dist;
+  if(isBulge){
+    // Bulge sphérique central
+    const phi = Math.random() * Math.PI * 2;
+    const cosTh = Math.random()*2 - 1;
+    const sinTh = Math.sqrt(1 - cosTh*cosTh);
+    const r = GALAXY_BULGE * Math.pow(Math.random(), 0.5);
+    x = r * sinTh * Math.cos(phi);
+    y = r * cosTh * 0.4; // bulge légèrement aplati
+    z = r * sinTh * Math.sin(phi);
+    dist = r;
+  } else {
+    // Disque spirale logarithmique : 4 bras
+    const armChoice = Math.floor(Math.random() * GALAXY_ARMS);
+    const armOffset = (armChoice / GALAXY_ARMS) * Math.PI * 2;
+    // Distance : densité plus élevée près du centre via puissance
+    const r = GALAXY_BULGE * 0.5 + Math.random() * (GALAXY_RADIUS - GALAXY_BULGE * 0.5);
+    // Angle = base spiral + bras offset + jitter
+    const baseAngle = Math.log(r / GALAXY_BULGE) / GALAXY_TIGHTNESS + armOffset;
+    const armWidth = 0.18; // dispersion autour du bras (rad)
+    const angle = baseAngle + (Math.random() - 0.5) * armWidth;
+    x = Math.cos(angle) * r;
+    z = Math.sin(angle) * r;
+    // Épaisseur disque : décroît avec rayon (plus fin en périphérie)
+    const thickness = GALAXY_THICKNESS * (1 - r / GALAXY_RADIUS * 0.7);
+    y = (Math.random() - 0.5) * thickness * 2;
+    dist = r;
+  }
+  galaxyPos[i*3]   = x;
+  galaxyPos[i*3+1] = y;
+  galaxyPos[i*3+2] = z;
+  const t = dist / GALAXY_RADIUS;
+  const col = colorFromPalette(t);
+  galaxyCol[i*3]   = col[0];
+  galaxyCol[i*3+1] = col[1];
+  galaxyCol[i*3+2] = col[2];
+  galaxySiz[i] = isBulge ? 0.8 + Math.random()*1.2 : 0.4 + Math.random()*1.0;
+}
+galaxyGeom.setAttribute('position', new THREE.BufferAttribute(galaxyPos, 3));
+galaxyGeom.setAttribute('color',    new THREE.BufferAttribute(galaxyCol, 3));
+galaxyGeom.setAttribute('aSize',    new THREE.BufferAttribute(galaxySiz, 1));
+
+const galaxyMat = new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, blending: THREE.AdditiveBlending,
+  uniforms:{ uTime:{value:0}, uOpacity:{value:0} },
+  vertexShader:`attribute float aSize; varying vec3 vColor; uniform float uTime;
+    void main(){
+      vColor = color;
+      vec4 mv = modelViewMatrix*vec4(position,1.);
+      gl_PointSize = aSize * (260.0/-mv.z);
+      gl_Position = projectionMatrix*mv;
+    }`,
+  fragmentShader:`varying vec3 vColor; uniform float uOpacity;
+    void main(){
+      vec2 uv = gl_PointCoord*2.0-1.0;
+      float d = dot(uv,uv);
+      if(d>1.0) discard;
+      float a = pow(1.0-d, 1.4) * uOpacity;
+      gl_FragColor = vec4(vColor, a);
+    }`,
+  vertexColors: true
+});
+const galaxy = new THREE.Points(galaxyGeom, galaxyMat);
+galaxy.visible = false;
+// Inclinaison par défaut : axe galactique
+galaxy.rotation.x = -0.3;
+scene.add(galaxy);
+
+// --------------- POSTPROCESSING (selective bloom) ---------------
+const renderScene = new RenderPass(scene, camera);
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.50, 0.45, 0.55
+);
+const bloomComposer = new EffectComposer(renderer);
+bloomComposer.renderToScreen = false;
+bloomComposer.addPass(renderScene);
+bloomComposer.addPass(bloomPass);
+const mixShader = {
+  uniforms:{
+    baseTexture: { value: null },
+    bloomTexture: { value: bloomComposer.renderTarget2.texture },
+    bloomStrength: { value: 0.40 }
+  },
+  vertexShader:`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; varying vec2 vUv;
+    void main(){ gl_FragColor = texture2D(baseTexture, vUv) + bloomStrength * texture2D(bloomTexture, vUv); }`
+};
+const finalComposer = new EffectComposer(renderer);
+finalComposer.addPass(renderScene);
+const mixPass = new ShaderPass(new THREE.ShaderMaterial({
+  uniforms: mixShader.uniforms,
+  vertexShader: mixShader.vertexShader,
+  fragmentShader: mixShader.fragmentShader,
+  defines:{}
+}), 'baseTexture');
+mixPass.needsSwap = true;
+finalComposer.addPass(mixPass);
+finalComposer.addPass(new OutputPass());
+
+const darkMat = new THREE.MeshBasicMaterial({color:0x000000});
+const matBackup = new Map();
+function darkenNonBloom(obj){
+  if(obj.isMesh || obj.isPoints){
+    if(!bloomLayer.test(obj.layers)){
+      matBackup.set(obj.uuid, obj.material);
+      obj.material = darkMat;
+    }
+  }
+}
+function restoreMat(obj){
+  if(matBackup.has(obj.uuid)){
+    obj.material = matBackup.get(obj.uuid);
+  }
+}
+
+// --------------- MISSION PANEL ---------------
+const missionPanel = document.getElementById('mission-panel');
+function updateMissionPanel(){
+  const now = new Date();
+  const utc = now.toISOString().slice(11,19);
+  const local = now.toTimeString().slice(0,5);
+  document.getElementById('mp-utc').textContent = utc;
+  document.getElementById('mp-local').textContent = local;
+  const h = now.getHours();
+  document.getElementById('mp-phase').textContent = (h >= 7 && h <= 20) ? 'JOUR' : 'NUIT';
+}
+setInterval(updateMissionPanel, 1000);
+updateMissionPanel();
+
+// --------------- COSMOS HUD PANEL (4 onglets) ---------------
+const cosmosPanel = document.getElementById('cosmos-panel');
+const cpTitle = document.getElementById('cp-title');
+const cpSubtitle = document.getElementById('cp-subtitle');
+const ficheContent = document.getElementById('fiche-content');
+const cartoContent = document.getElementById('carto-content');
+const chronoContent = document.getElementById('chrono-content');
+const windowContent = document.getElementById('window-content');
+let cosmosPanelTarget = null;
+
+function fmtNum(n, opt={}){
+  if(n === null || n === undefined) return '—';
+  const abs = Math.abs(n);
+  if(abs >= 1e6) return (n/1e6).toFixed(2) + ' M';
+  if(abs >= 1e3) return Math.round(n).toLocaleString('fr-FR');
+  if(abs >= 10) return n.toFixed(opt.dec ?? 1);
+  return n.toFixed(opt.dec ?? 2);
+}
+
+function renderFiche(body){
+  const isMoon = body.type === 'moon' || !!body.parent;
+  cpTitle.textContent = body.name.toUpperCase();
+  cpSubtitle.textContent = body.type === 'star' ? 'ÉTOILE · BRIEFING'
+    : isMoon ? `LUNE DE ${body.parent?.toUpperCase() || '—'} · BRIEFING`
+    : 'PLANÈTE · BRIEFING';
+  const t = body.temperature_c;
+  const moonsTxt = body.moons?.length ? body.moons.join(', ') : '—';
+  const atmoTxt = body.atmosphere?.length ? body.atmosphere.join(' · ') : 'aucune';
+
+  // Pour les lunes : distance vers le parent au lieu du Soleil
+  const distRow = isMoon
+    ? `<div class="kf-cell"><span class="label">Distance ${body.parent}</span><span class="val">${fmtNum(body.distance_parent_km)}<span class="unit">km</span></span></div>`
+    : `<div class="kf-cell"><span class="label">Distance Soleil</span><span class="val">${fmtNum(body.distance_sun_au,{dec:3})}<span class="unit">UA</span></span></div>`;
+  const moonsRow = isMoon
+    ? '' // lunes n'ont pas de sous-lunes (pas dans ce POC)
+    : `<div class="kf-cell" style="grid-column:1/-1"><span class="label">Lunes</span><span class="val" style="font-size:11px">${moonsTxt}</span></div>`;
+
+  ficheContent.innerHTML = `
+    <div class="keyfacts">
+      <div class="kf-cell"><span class="label">Rayon</span><span class="val">${fmtNum(body.radius_km)}<span class="unit">km</span></span></div>
+      <div class="kf-cell"><span class="label">Gravité</span><span class="val">${fmtNum(body.gravity_ms2,{dec:3})}<span class="unit">m/s²</span></span></div>
+      ${distRow}
+      <div class="kf-cell"><span class="label">${isMoon ? 'Période orbitale' : 'Année'}</span><span class="val">${body.orbit_days ? fmtNum(Math.abs(body.orbit_days),{dec:2}) : '—'}<span class="unit">${body.orbit_days ? 'j' : ''}</span></span></div>
+      <div class="kf-cell"><span class="label">Jour</span><span class="val">${fmtNum(Math.abs(body.rotation_hours),{dec:2})}<span class="unit">h</span></span></div>
+      <div class="kf-cell"><span class="label">Temp. moy.</span><span class="val">${fmtNum(t.mean,{dec:0})}<span class="unit">°C</span></span></div>
+      <div class="kf-cell" style="grid-column:1/-1"><span class="label">Atmosphère</span><span class="val" style="font-size:11px">${atmoTxt}</span></div>
+      ${moonsRow}
+    </div>
+    <div class="story-block">${body.story}</div>
+    <ul class="facts-list">
+      ${body.facts.map(f => `<li>${f}</li>`).join('')}
+    </ul>
+  `;
+}
+function renderCarto(body){
+  cartoContent.innerHTML = `
+    <div class="carto-info">
+      <strong style="color:var(--cyan)">3D INTERACTIF</strong> — orbite autour de ${body.name} avec la souris (drag) et molette (zoom).
+      Caméra centrée à <em>focus_planet('${body.id}')</em>.
+    </div>
+    <div class="carto-toggle">
+      <button data-action="atmo-toggle" class="on">Atmosphère ON</button>
+      <button data-action="orbits-toggle" class="on">Orbites ON</button>
+    </div>
+    <div class="carto-info" style="margin-top:14px">
+      Texture surface : Solar System Scope (CC). Relief radar haute résolution prévu en B2.
+      Anneaux Saturne, lunes (Phobos, Deimos, Io, Europa, Titan…) et géantes gazeuses : <strong>module B2</strong>.
+    </div>
+  `;
+}
+function renderChrono(body){
+  if(!body.missions || !body.missions.length){
+    chronoContent.innerHTML = '<div class="carto-info">Aucune mission documentée.</div>';
+    return;
+  }
+  chronoContent.innerHTML = `
+    <div class="carto-info">Chronologie des missions humaines vers ${body.name} :</div>
+    <ul class="chrono-timeline">
+      ${body.missions.map(m => `<li>${m}</li>`).join('')}
+    </ul>
+    <div class="carto-info" style="margin-top:16px;font-style:italic;color:#7ad1ff">
+      Module B3 ajoutera : trajets actifs (sondes en route), oppositions futures, transits.
+    </div>
+  `;
+}
+function renderWindow(body){
+  // Calculs depuis Clermont-Ferrand (lat 45.78, lon 3.08) — POC simple
+  const userMass = 70; // kg
+  const weightHere = (body.gravity_ms2 * userMass / 9.81).toFixed(1);
+  const isMoon = body.type === 'moon' || !!body.parent;
+
+  // Distance Sun pour calcul lumière : pour les lunes, prend la distance Sun du parent
+  let distSunForLight = body.distance_sun_au;
+  if(isMoon){
+    const parent = COSMOS_BODIES.find(b => b.id === body.parent);
+    distSunForLight = parent?.distance_sun_au || 0;
+  }
+  const lightMin = distSunForLight > 0 ? (distSunForLight * 8.317).toFixed(1) : '0';
+  const earthDist = body.id === 'earth' ? 0 : Math.abs((distSunForLight || 0) - 1.0);
+  const signalRoundtrip = body.id === 'earth' ? '—' : (earthDist * 8.317 * 2).toFixed(1) + ' min';
+  const visibilityHint = body.id === 'sun' ? 'Visible chaque matin'
+    : body.id === 'earth' ? 'Sous vos pieds en ce moment'
+    : isMoon ? `Visible avec un télescope d'amateur`
+    : `Visible aux conditions astro favorables`;
+  windowContent.innerHTML = `
+    <div class="carto-info">Depuis votre position (Clermont-Ferrand · 45.78°N) :</div>
+    <div class="window-grid">
+      <div class="wg-card">
+        <div class="lab">Votre poids</div>
+        <div class="val">${weightHere} kg</div>
+        <div class="sub">si vous pesiez 70 kg sur Terre</div>
+      </div>
+      <div class="wg-card">
+        <div class="lab">Lumière → ${body.name}</div>
+        <div class="val">${lightMin} min</div>
+        <div class="sub">temps de trajet d'un photon depuis le Soleil</div>
+      </div>
+      <div class="wg-card">
+        <div class="lab">Signal radio aller-retour</div>
+        <div class="val">${signalRoundtrip}</div>
+        <div class="sub">depuis la Terre, avec votre antenne</div>
+      </div>
+      <div class="wg-card">
+        <div class="lab">Visibilité</div>
+        <div class="val" style="font-size:11px">${visibilityHint}</div>
+        <div class="sub">B3 : oppositions, transits live</div>
+      </div>
+    </div>
+  `;
+}
+function showCosmosPanel(bodyId){
+  // B2 : cherche planète OU lune
+  let body = COSMOS_BODIES.find(b => b.id === bodyId);
+  if(!body) body = COSMOS_MOONS.find(m => m.id === bodyId);
+  if(!body) return;
+  cosmosPanelTarget = body;
+  renderFiche(body);
+  renderCarto(body);
+  renderChrono(body);
+  renderWindow(body);
+  cosmosPanel.classList.add('active');
+  cosmosPanel.classList.add('pulsing');
+  setTimeout(()=>cosmosPanel.classList.remove('pulsing'), 4400);
+}
+function hideCosmosPanel(){
+  cosmosPanel.classList.remove('active');
+  cosmosPanelTarget = null;
+}
+
+// B2 — Compare 2 corps : affiche fiche dédoublée + barres ratio
+function showComparePanel(a, b, metric='all'){
+  cpTitle.textContent = `${a.name.toUpperCase()} vs ${b.name.toUpperCase()}`;
+  cpSubtitle.textContent = 'COMPARATIF · BRIEFING';
+  const metrics = [
+    { lab:'Rayon',         keyA:a.radius_km,         keyB:b.radius_km,         unit:'km' },
+    { lab:'Gravité',       keyA:a.gravity_ms2,       keyB:b.gravity_ms2,       unit:'m/s²' },
+    { lab:'Distance Soleil', keyA:a.distance_sun_au||0, keyB:b.distance_sun_au||0, unit:'UA' },
+    { lab:'Année',         keyA:Math.abs(a.orbit_days||0), keyB:Math.abs(b.orbit_days||0), unit:'j' },
+    { lab:'Jour',          keyA:Math.abs(a.rotation_hours||0), keyB:Math.abs(b.rotation_hours||0), unit:'h' },
+    { lab:'Temp. moy.',    keyA:a.temperature_c.mean, keyB:b.temperature_c.mean, unit:'°C' },
+  ];
+  const rows = metrics.map(m => {
+    const max = Math.max(Math.abs(m.keyA), Math.abs(m.keyB)) || 1;
+    const pctA = (Math.abs(m.keyA) / max * 100).toFixed(0);
+    const pctB = (Math.abs(m.keyB) / max * 100).toFixed(0);
+    return `
+      <div style="margin-bottom:11px">
+        <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#7ad1ff;letter-spacing:.12em;text-transform:uppercase;margin-bottom:3px">
+          <span>${m.lab}</span><span style="color:#cfe9ff">${m.unit}</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;font-size:10.5px">
+          <span style="width:78px;color:var(--cyan);text-align:right">${fmtNum(m.keyA)}</span>
+          <div style="flex:1;display:flex;height:6px;background:rgba(0,255,211,.06)">
+            <div style="width:${pctA}%;background:linear-gradient(to right,var(--cyan),rgba(0,255,211,.6))"></div>
+          </div>
+          <div style="flex:1;display:flex;height:6px;background:rgba(0,255,211,.06);transform:scaleX(-1)">
+            <div style="width:${pctB}%;background:linear-gradient(to right,var(--cyan),rgba(0,255,211,.6))"></div>
+          </div>
+          <span style="width:78px;color:var(--cyan)">${fmtNum(m.keyB)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+  ficheContent.innerHTML = `
+    <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--cyan);font-weight:600;margin-bottom:14px;text-shadow:0 0 6px rgba(0,255,211,.4)">
+      <span>${a.name}</span><span>vs</span><span>${b.name}</span>
+    </div>
+    ${rows}
+    <div class="story-block" style="margin-top:18px">
+      ${a.name} : ${a.story?.substring(0,180) || ''}…
+    </div>
+    <div class="story-block" style="margin-top:8px">
+      ${b.name} : ${b.story?.substring(0,180) || ''}…
+    </div>
+  `;
+  cartoContent.innerHTML = `<div class="carto-info">Comparatif structurel disponible. Active mode COSMOS pour 3D split-screen (B-Final).</div>`;
+  chronoContent.innerHTML = `<div class="carto-info">Cf. onglet FICHE pour les missions de chaque corps via tool focus_body.</div>`;
+  windowContent.innerHTML = `<div class="carto-info">Comparatif live data (B3) à venir.</div>`;
+  cosmosPanel.classList.add('active');
+  cosmosPanel.classList.add('pulsing');
+  setTimeout(()=>cosmosPanel.classList.remove('pulsing'), 4400);
+}
+
+// B2 — Size compared : SVG cercles empilés selon ratio rayon réel
+function showSizeCompared(target, ref){
+  const ratio = target.radius_km / ref.radius_km;
+  cpTitle.textContent = `${target.name.toUpperCase()} vs ${ref.name.toUpperCase()}`;
+  cpSubtitle.textContent = 'TAILLE COMPARÉE · BRIEFING';
+  // SVG : ref = cercle 60px, target = ratio * 60px (cap 280px pour Soleil)
+  const refR = 50;
+  const tgtR = Math.min(Math.max(refR * ratio, 6), 280);
+  const W = Math.max(refR*2 + tgtR*2 + 60, 320);
+  const H = Math.max(tgtR*2 + 60, 160);
+  ficheContent.innerHTML = `
+    <div class="carto-info" style="margin-bottom:14px">Tailles à l'échelle réelle :</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:rgba(0,255,211,.03);border:1px solid rgba(0,255,211,.18)">
+      <circle cx="${refR + 30}" cy="${H/2}" r="${refR}" fill="none" stroke="var(--cyan)" stroke-width="1.5" opacity="0.85"/>
+      <text x="${refR + 30}" y="${H/2 + refR + 18}" text-anchor="middle" fill="#7ad1ff" font-size="10" font-family="monospace">${ref.name}</text>
+      <circle cx="${refR*2 + tgtR + 50}" cy="${H/2}" r="${tgtR}" fill="none" stroke="#ffd066" stroke-width="1.5" opacity="0.95"/>
+      <text x="${refR*2 + tgtR + 50}" y="${H/2 + tgtR + 18}" text-anchor="middle" fill="#ffd066" font-size="10" font-family="monospace">${target.name}</text>
+    </svg>
+    <div class="keyfacts" style="margin-top:18px">
+      <div class="kf-cell"><span class="label">Rapport rayon</span><span class="val">${ratio.toFixed(2)}<span class="unit">×</span></span></div>
+      <div class="kf-cell"><span class="label">Rapport masse</span><span class="val">${(target.mass_kg && ref.mass_kg ? (target.mass_kg/ref.mass_kg).toFixed(2) : '—')}<span class="unit">×</span></span></div>
+    </div>
+    <div class="story-block">${target.story?.substring(0,260) || ''}…</div>
+  `;
+  cartoContent.innerHTML = `<div class="carto-info">Échelle réelle géométrique. Sun cappé visuellement à 280px max pour rester dans le panneau.</div>`;
+  chronoContent.innerHTML = '';
+  windowContent.innerHTML = '';
+  cosmosPanel.classList.add('active');
+  cosmosPanel.classList.add('pulsing');
+  setTimeout(()=>cosmosPanel.classList.remove('pulsing'), 4400);
+}
+document.getElementById('cp-close').addEventListener('click', hideCosmosPanel);
+document.querySelectorAll('#cosmos-panel .tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#cosmos-panel .tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('#cosmos-panel .pane').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    const pane = btn.dataset.pane;
+    document.getElementById('pane-' + (pane === 'window' ? 'window' : pane)).classList.add('active');
+  });
+});
+
+// --------------- MODE TRANSITIONS ---------------
+let currentMode = 'holo';   // 'holo' | 'earth' | 'cosmos'
+
+// =================================================================
+// PERSISTANCE localStorage v2.1.2
+// Sauve/restaure mode + overlays + perspective + speed entre reloads
+// =================================================================
+const COSMOS_STATE_KEY = 'jarvis_cosmos_state_v1';
+
+// v2.8.0 — Détection embedded (iframe Jarvis main vs standalone).
+// En embedded : on ignore localStorage (pas de save, pas de restore) et on
+// active TOUS les overlays par défaut au 1er goCosmos. Si l'user veut moins,
+// il dit à Friday de désactiver. Standalone reste comportement legacy.
+const _IS_EMBEDDED = (window.parent !== window);
+let _embeddedDefaultsApplied = false;
+
+// v2.8.2 — En embedded (iframe Jarvis main), masquer UNIQUEMENT le bouton
+// MODE HOLO-SPLIT (qui correspond au mode 'holo' interne du POC = sphère
+// hologramme, redondant avec l'hologramme HOLO-SPLIT central de Jarvis).
+// Les boutons MODE EARTH 3D et MODE COSMOS restent disponibles pour zoomer
+// sur la Terre ou revenir au système solaire depuis le POC.
+// v2.8.5 — Aussi masquer les HUD coin gauche (hud-version top, time-hud
+// top, hud-mode bottom) qui collisionnaient avec le LeftBand Jarvis 280px.
+// L'user voit déjà le mode actif via le tri-mode topbar Jarvis (COSMOS
+// highlighted), la version dans la console, et l'heure n'est pas critique.
+if (_IS_EMBEDDED) {
+  document.addEventListener('DOMContentLoaded', () => {
+    const btnHolo = document.getElementById('btn-holo');
+    if (btnHolo) btnHolo.style.display = 'none';
+    // Masquer les HUD coin gauche pour éviter collision LeftBand Jarvis
+    ['hud-version', 'time-hud', 'hud-mode'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+  });
+}
+
+// v2.8.4 — Boot direct en mode cosmos quand embedded. Sans ça, le POC démarre
+// en mode 'holo' (sphère hologramme) et la 1re commande cosmos.open() lance
+// goCosmos avec son animation cinéma (cam holo→cosmos + cosmosGroup scale
+// 0.05→1.0 sur 2s) qui peut être perçue comme "zoom sur Terre puis dézoom"
+// par le user. Le warp overlay Jarvis (700ms) masque déjà visuellement le
+// passage côté Jarvis main, donc on peut sauter la transition POC interne.
+// Bypass goCosmos : on fait le switch d'état (visibilités groups + cam +
+// currentMode) en direct, sans animation.
+if (_IS_EMBEDDED) {
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      if (typeof currentMode !== 'undefined' && currentMode === 'holo') {
+        try {
+          holoGroup.visible = false;
+          earthGroup.visible = false;
+          cosmosGroup.visible = true;
+          stars.visible = true;
+          cosmosGroup.scale.setScalar(1);
+          camera.position.set(0, 30, 95);
+          controls.target.set(0, 0, 0);
+          controls.minDistance = 3;
+          controls.maxDistance = 250;
+          currentMode = 'cosmos';
+          if (typeof hudMode !== 'undefined' && hudMode) {
+            hudMode.textContent = 'MODE · COSMOS · SYSTÈME SOLAIRE';
+          }
+          if (typeof setActiveBtn === 'function') setActiveBtn('cosmos');
+          if (typeof _updateMiniCoreVisibility === 'function') _updateMiniCoreVisibility();
+          console.log('[cosmos] embedded: instant cosmos mode (bypass goCosmos animation)');
+          // Lance les overlays par défaut (galaxy_view, asteroids, comets, ISS, weather)
+          if (typeof _applyEmbeddedDefaults === 'function') {
+            setTimeout(() => _applyEmbeddedDefaults(), 50);
+          }
+        } catch (e) {
+          console.warn('[cosmos] instant cosmos boot failed', e);
+        }
+      }
+    }, 250);
+  });
+}
+
+function _saveCosmosState(){
+  // En embedded, on ne sauvegarde RIEN pour ne pas écraser le state
+  // standalone de l'user (qui peut être en train de POC en parallèle).
+  if (_IS_EMBEDDED) return;
+  try {
+    // Guard : on ne persiste pas une timeSpeed > 5 (= mode test/démo,
+    // pas un état utilisateur que l'on veut retrouver après reload).
+    let savedSpeed = (typeof _timeSpeed !== 'undefined' ? _timeSpeed : 1.0);
+    if(savedSpeed > 5 || savedSpeed < 0.1) savedSpeed = 1.0;
+    const state = {
+      mode: currentMode,
+      overlays: {
+        asteroids: !!(typeof asteroidBeltGroup !== 'undefined' && asteroidBeltGroup?.visible),
+        comets:    !!(typeof cometsGroup !== 'undefined' && cometsGroup?.visible),
+        iss:       !!(typeof issGroup !== 'undefined' && issGroup?.visible),
+        wind:      !!(typeof spaceWeatherGroup !== 'undefined' && spaceWeatherGroup?.visible)
+      },
+      perspective: (typeof _perspective !== 'undefined' ? _perspective : 'heliocentric'),
+      timeSpeed: savedSpeed,
+      ts: Date.now()
+    };
+    localStorage.setItem(COSMOS_STATE_KEY, JSON.stringify(state));
+  } catch(e) { /* localStorage indispo, silencieux */ }
+}
+function _loadCosmosState(){
+  try {
+    const raw = localStorage.getItem(COSMOS_STATE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch(e) { return null; }
+}
+// =================================================================
+// v2.3.0 — Mini-core Friday : sphère saphir miniature SVG bas-droite
+// Visible uniquement en mode cosmos (présence orbitale Kimi)
+// =================================================================
+const miniCoreEl = document.getElementById('mini-core');
+const miniCorePts = document.getElementById('mc-points');
+const MC_POINT_COUNT = 80;
+const MC_R = 30;
+const _mcPoints = [];
+function _initMiniCorePoints(){
+  // Distribution sphère uniforme (Fibonacci-like)
+  for(let i=0; i<MC_POINT_COUNT; i++){
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('r', '0.85');
+    c.setAttribute('fill', '#9fd5ff');
+    miniCorePts.appendChild(c);
+    _mcPoints.push({ el:c, theta, phi });
+  }
+}
+_initMiniCorePoints();
+
+function _animateMiniCore(){
+  const t = performance.now() * 0.0003;
+  for(const p of _mcPoints){
+    // Rotation sur axe Y : on décale theta par t
+    const th = p.theta + t;
+    const x = MC_R * Math.sin(p.phi) * Math.cos(th);
+    const y = MC_R * Math.cos(p.phi);
+    const z = MC_R * Math.sin(p.phi) * Math.sin(th);
+    p.el.setAttribute('cx', (50 + x).toFixed(1));
+    p.el.setAttribute('cy', (50 + y).toFixed(1));
+    // Profondeur Z → opacité (face cachée plus discrète)
+    const op = ((z + MC_R) / (2*MC_R)) * 0.75 + 0.18;
+    p.el.setAttribute('opacity', op.toFixed(2));
+    p.el.setAttribute('r', (0.5 + ((z + MC_R)/(2*MC_R)) * 0.9).toFixed(2));
+  }
+  requestAnimationFrame(_animateMiniCore);
+}
+requestAnimationFrame(_animateMiniCore);
+
+function _updateMiniCoreVisibility(){
+  if(currentMode === 'cosmos') miniCoreEl.classList.add('active');
+  else miniCoreEl.classList.remove('active');
+}
+
+function _applyCosmosState(state){
+  if(!state) return;
+  // Mode : on ne restaure que cosmos (holo = init naturel)
+  const needsCosmos = state.mode === 'cosmos' && currentMode !== 'cosmos';
+  if(needsCosmos) goCosmos();
+  const delay = needsCosmos ? 2000 : 0;
+  setTimeout(() => {
+    // Overlays via les tools (ils gerent build + visible)
+    if(state.overlays?.asteroids) window.cosmos.show_asteroids('belt');
+    if(state.overlays?.comets)    window.cosmos.show_comets(true);
+    if(state.overlays?.iss)       window.cosmos.iss_show();
+    if(state.overlays?.wind)      window.cosmos.space_weather(7);
+    // Perspective + speed (skip si default)
+    if(state.perspective && state.perspective !== 'heliocentric'){
+      setTimeout(() => window.cosmos.set_perspective(state.perspective), 200);
+    }
+    // Guard restore : on ignore les vitesses extrêmes (>5 ou <0.1) qui
+    // correspondent toujours à des états de test, pas à un usage normal.
+    if(state.timeSpeed && state.timeSpeed >= 0.1 && state.timeSpeed <= 5
+       && Math.abs(state.timeSpeed - 1.0) > 0.001){
+      window.cosmos.play_time(state.timeSpeed);
+    }
+    console.log('[cosmos] state restored:', state);
+  }, delay);
+}
+let transitioning = false;
+const glitch = document.getElementById('glitch-overlay');
+const hudMode = document.getElementById('hud-mode');
+const btnHolo  = document.getElementById('btn-holo');
+const btnEarth = document.getElementById('btn-earth');
+const btnCosmos = document.getElementById('btn-cosmos');
+const cosmosToolbar = document.getElementById('cosmos-toolbar');
+const sunCapBadge = document.getElementById('sun-cap-badge');
+
+function triggerGlitch(){
+  glitch.classList.remove('active');
+  void glitch.offsetWidth;
+  glitch.classList.add('active');
+}
+
+// v2.7.0 — Warp tunnel pour transitions cosmos (cinéma "hyperdrive")
+const warpOverlay = document.getElementById('warp-overlay');
+function startWarp(){ warpOverlay.classList.add('active'); }
+function stopWarp(){ warpOverlay.classList.remove('active'); }
+
+// Easing power3.inOut : courbe naturelle (slow → fast → slow)
+function easeInOut3(t){
+  return t < 0.5
+    ? 4 * t * t * t
+    : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+const easeInOut = t => t<0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
+function animate(props, duration, onUpdate, onDone){
+  const t0 = performance.now();
+  const start = {...props.from};
+  const end   = {...props.to};
+  function step(){
+    const t = Math.min(1, (performance.now()-t0)/duration);
+    const e = easeInOut(t);
+    const cur = {};
+    for(const k in start){ cur[k] = start[k] + (end[k]-start[k])*e; }
+    onUpdate(cur, e);
+    if(t<1) requestAnimationFrame(step);
+    else if(onDone) onDone();
+  }
+  requestAnimationFrame(step);
+}
+
+function setActiveBtn(name){
+  btnHolo.classList.toggle('active', name === 'holo');
+  btnEarth.classList.toggle('active', name === 'earth');
+  btnCosmos.classList.toggle('active', name === 'cosmos');
+  cosmosToolbar.classList.toggle('active', name === 'cosmos');
+  if(name !== 'cosmos'){
+    hideCosmosPanel();
+    sunCapBadge.classList.remove('active');
+  }
+}
+
+function goEarth(){
+  if(transitioning || currentMode==='earth') return;
+  transitioning = true;
+  triggerGlitch();
+  // Warp seulement si on vient de cosmos (long voyage). Depuis holo : pas de warp.
+  const fromCosmos = (currentMode === 'cosmos');
+  if(fromCosmos) startWarp();
+  hudMode.textContent = 'MODE · TRANSITION ⇢ EARTH';
+
+  const camStart = camera.position.clone();
+  const camMid   = new THREE.Vector3(0, 0.6, 14);
+  const camEnd   = new THREE.Vector3(0, 0.4, 4.5);
+
+  animate({from:{t:0}, to:{t:1}}, 700,
+    (p)=>{
+      const e = easeInOut3(p.t);
+      const v = camStart.clone().lerp(camMid, e);
+      camera.position.copy(v);
+      holoMat.opacity = 0.92 * (1 - e);
+      haloMat.uniforms.uColor.value.lerpColors(new THREE.Color(0x3da9ff), new THREE.Color(0x66ccff), e);
+    },
+    ()=>{
+      holoGroup.visible = false;
+      cosmosGroup.visible = false;
+      earthGroup.visible = true;
+      stars.visible = true;
+      earth.scale.setScalar(0.001);
+      earthAtmoLayers.forEach(m => m.scale.setScalar(0.001));
+      animate({from:{t:0}, to:{t:1}}, 900,
+        (p)=>{
+          const e = easeInOut3(p.t);
+          const v = camMid.clone().lerp(camEnd, e);
+          camera.position.copy(v);
+          const s = 0.001 + (1.0 - 0.001) * e;
+          earth.scale.setScalar(s);
+          earthAtmoLayers.forEach(m => m.scale.setScalar(s));
+        },
+        ()=>{
+          stopWarp();
+          transitioning = false;
+          currentMode = 'earth';
+          hudMode.textContent = 'MODE · EARTH 3D';
+          missionPanel.classList.add('active');
+          setActiveBtn('earth');
+          controls.target.set(0,0,0);
+          _updateMiniCoreVisibility();
+        }
+      );
+    }
+  );
+}
+
+function goHolo(){
+  if(transitioning || currentMode==='holo') return;
+  transitioning = true;
+  triggerGlitch();
+  // Warp si retour depuis cosmos (collapse vers la sphère)
+  const fromCosmos = (currentMode === 'cosmos');
+  if(fromCosmos) startWarp();
+  hudMode.textContent = 'MODE · TRANSITION ⇢ HOLO-SPLIT';
+  missionPanel.classList.remove('active');
+
+  const camStart = camera.position.clone();
+  const camMid   = new THREE.Vector3(0, 0.6, 14);
+  const camEnd   = new THREE.Vector3(0, 0, 6);
+
+  animate({from:{t:0}, to:{t:1}}, 700,
+    (p)=>{
+      const e = easeInOut3(p.t);
+      const v = camStart.clone().lerp(camMid, e);
+      camera.position.copy(v);
+      // Si on vient de cosmos, collapse cosmosGroup (système se contracte)
+      if(fromCosmos && cosmosGroup.visible){
+        cosmosGroup.scale.setScalar(1.0 - 0.95 * e);
+      }
+      // Si on vient de earth, scale down earth
+      if(earthGroup.visible){
+        const s = Math.max(1.0 - (1.0 - 0.001)*e, 0.001);
+        earth.scale.setScalar(s);
+        earthAtmoLayers.forEach(m => m.scale.setScalar(s));
+      }
+    },
+    ()=>{
+      earthGroup.visible = false;
+      cosmosGroup.visible = false;
+      cosmosGroup.scale.setScalar(1.0); // reset
+      stars.visible = false;
+      holoGroup.visible = true;
+      holoMat.opacity = 0;
+      animate({from:{t:0}, to:{t:1}}, 900,
+        (p)=>{
+          const e = easeInOut3(p.t);
+          const v = camMid.clone().lerp(camEnd, e);
+          camera.position.copy(v);
+          holoMat.opacity = 0.92 * e;
+        },
+        ()=>{
+          stopWarp();
+          transitioning = false;
+          currentMode = 'holo';
+          hudMode.textContent = 'MODE · HOLO-SPLIT';
+          setActiveBtn('holo');
+          controls.target.set(0,0,0);
+          _updateMiniCoreVisibility();
+        }
+      );
+    }
+  );
+}
+
+function goCosmos(){
+  if(transitioning || currentMode==='cosmos') return;
+  transitioning = true;
+  triggerGlitch();
+  startWarp(); // hyperdrive vers le cosmos systématiquement
+  hudMode.textContent = 'MODE · TRANSITION ⇢ COSMOS';
+  missionPanel.classList.remove('active');
+
+  const camStart = camera.position.clone();
+  const camMid   = new THREE.Vector3(0, 20, 60);
+  const camEnd   = new THREE.Vector3(0, 30, 95);
+
+  animate({from:{t:0}, to:{t:1}}, 800,
+    (p)=>{
+      const e = easeInOut3(p.t);
+      const v = camStart.clone().lerp(camMid, e);
+      camera.position.copy(v);
+      holoMat.opacity = 0.92 * (1 - e);
+      if(earthGroup.visible){
+        const s = Math.max(1.0 - (1.0 - 0.001)*e, 0.001);
+        earth.scale.setScalar(s);
+        earthAtmoLayers.forEach(m => m.scale.setScalar(s));
+      }
+    },
+    ()=>{
+      holoGroup.visible = false;
+      earthGroup.visible = false;
+      cosmosGroup.visible = true;
+      stars.visible = true;
+      cosmosGroup.scale.setScalar(0.05);
+      animate({from:{t:0}, to:{t:1}}, 1200,
+        (p)=>{
+          const e = easeInOut3(p.t);
+          const v = camMid.clone().lerp(camEnd, e);
+          camera.position.copy(v);
+          // Expansion système : 5% → 100% avec easing
+          const s = 0.05 + (1.0 - 0.05) * e;
+          cosmosGroup.scale.setScalar(s);
+        },
+        ()=>{
+          stopWarp();
+          transitioning = false;
+          currentMode = 'cosmos';
+          hudMode.textContent = 'MODE · COSMOS · SYSTÈME SOLAIRE';
+          setActiveBtn('cosmos');
+          controls.target.set(0,0,0);
+          controls.minDistance = 3;
+          _updateMiniCoreVisibility();
+          controls.maxDistance = 250;
+          // v2.8.0 — En embedded (iframe Jarvis), active tous les overlays par
+          // défaut une seule fois après la 1re transition. User désactive via
+          // Friday s'il en veut moins.
+          if (_IS_EMBEDDED) _applyEmbeddedDefaults();
+        }
+      );
+    }
+  );
+}
+
+btnEarth.addEventListener('click', goEarth);
+btnHolo.addEventListener('click', goHolo);
+btnCosmos.addEventListener('click', goCosmos);
+
+// --------------- COSMOS — 8 TOOLS exposés window.cosmos.* ---------------
+let orbitsVisible = true;
+let alignMode = null; // null | 'diameter' | 'distance' | 'gravity'
+const ALIGN_Y = -3;
+const ALIGN_SUN_CAP_RADIUS = 2.5; // cap visuel pour Sun
+
+// v2.2.1 : lock-on caméra sur un corps céleste (suivi continu du mouvement orbital)
+let _lockedBodyId = null;
+const lockHud = document.createElement('div');
+lockHud.id = 'lock-hud';
+lockHud.style.cssText = 'position:fixed;left:50%;top:8px;transform:translateX(-50%);'
+  + 'color:#ffeeaa;font-family:Consolas,monospace;font-size:10px;letter-spacing:.12em;'
+  + 'z-index:5;text-shadow:0 0 6px rgba(255,210,90,.6);display:none;'
+  + 'background:rgba(20,15,5,.55);padding:3px 10px;border:1px solid rgba(255,210,90,.35);'
+  + 'border-radius:2px';
+document.body.appendChild(lockHud);
+function _updateLockHud(){
+  if(_lockedBodyId){
+    lockHud.style.display = '';
+    lockHud.innerHTML = `🔒 LOCK · ${_lockedBodyId.toUpperCase()}`;
+  } else { lockHud.style.display = 'none'; }
+}
+
+function focusBody(bodyId, distMul=4){
+  // B2 : cherche d'abord dans cosmosBodies (planètes/Sun), sinon dans cosmosMoons
+  const body = cosmosBodies[bodyId] || cosmosMoons[bodyId];
+  if(!body){ console.warn('[cosmos] unknown body:', bodyId); return false; }
+  // getWorldPosition pour lunes (en local space du parent) + planètes (world direct)
+  const _wp = new THREE.Vector3();
+  body.getWorldPosition(_wp);
+  const target = _wp.clone();
+  const r = body.userData?.body?.render?.r ?? body.userData?.body?.render?.r ?? 5;
+  const dist = Math.max(r * distMul, 3);
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  const newCamPos = target.clone().add(dir.multiplyScalar(dist));
+
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  animate({from:{t:0}, to:{t:1}}, 1100,
+    (p)=>{
+      // Pour les lunes, target peut bouger pendant l'animation. Recalc à chaque frame.
+      body.getWorldPosition(_wp);
+      const liveTarget = _wp.clone();
+      const liveCam = liveTarget.clone().add(dir.clone().multiplyScalar(dist));
+      camera.position.lerpVectors(camStart, liveCam, p.t);
+      controls.target.lerpVectors(tgtStart, liveTarget, p.t);
+    });
+  // v2.2.1 : active le lock pour suivi continu post-animation (sauf Soleil au centre)
+  _lockedBodyId = (bodyId === 'sun') ? null : bodyId;
+  _updateLockHud();
+  return true;
+}
+
+function setOrbitsVisible(on){
+  orbitsVisible = !!on;
+  cosmosOrbits.forEach(o => { o.visible = orbitsVisible; });
+  document.getElementById('cb-orbits').classList.toggle('on', orbitsVisible);
+}
+
+function resetCosmosView(scale='readable'){
+  // v2.2.1 : sortir du mode lock-on
+  _lockedBodyId = null;
+  _updateLockHud();
+  if(alignMode){ exitAlignment(); }
+  // Replace planets sur orbites
+  ['mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'].forEach(id => {
+    const grp = cosmosBodies[id];
+    if(!grp) return;
+    const angle = grp.userData.orbitAngle;
+    const orbDist = grp.userData.orbitDist;
+    grp.position.set(Math.cos(angle)*orbDist, 0, Math.sin(angle)*orbDist);
+    grp.userData.mesh.scale.setScalar(1);
+    grp.userData.atmoLayers.forEach(m => m.scale.setScalar(1));
+  });
+  cosmosBodies.sun.scale.setScalar(1);
+  cosmosOrbits.forEach(o => o.visible = orbitsVisible);
+  document.getElementById('cb-orbits').classList.toggle('on', orbitsVisible);
+
+  // Camera vue système — étendue pour voir Neptune (orbite 58)
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  const camEnd = new THREE.Vector3(0, 30, 95);
+  const tgtEnd = new THREE.Vector3(0, 0, 0);
+  animate({from:{t:0}, to:{t:1}}, 900,
+    (p)=>{
+      camera.position.lerpVectors(camStart, camEnd, p.t);
+      controls.target.lerpVectors(tgtStart, tgtEnd, p.t);
+    });
+}
+
+function exitAlignment(){
+  alignMode = null;
+  sunCapBadge.classList.remove('active');
+  document.getElementById('cb-align').classList.remove('on');
+  cosmosOrbits.forEach(o => o.visible = orbitsVisible);
+  // Restore positions
+  ['mercury','venus','earth','mars'].forEach(id => {
+    const grp = cosmosBodies[id];
+    const angle = grp.userData.orbitAngle;
+    const orbDist = grp.userData.orbitDist;
+    grp.position.set(Math.cos(angle)*orbDist, 0, Math.sin(angle)*orbDist);
+    grp.userData.mesh.scale.setScalar(1);
+    grp.userData.atmoLayers.forEach(m => m.scale.setScalar(1));
+  });
+  cosmosBodies.sun.scale.setScalar(1);
+}
+
+function alignHorizontal(scale='diameter'){
+  if(!['diameter','distance','gravity'].includes(scale)){
+    console.warn('[cosmos] align scale must be diameter|distance|gravity, got', scale);
+    return false;
+  }
+  alignMode = scale;
+  document.getElementById('cb-align').classList.add('on');
+  cosmosOrbits.forEach(o => o.visible = false);
+
+  // Compute new positions on horizontal line at y=ALIGN_Y
+  const order = ['sun','mercury','venus','earth','mars'];
+  const bodies = order.map(id => COSMOS_BODIES.find(b => b.id === id));
+
+  let positions, scales;
+  if(scale === 'diameter'){
+    // Cap Sun at ALIGN_SUN_CAP_RADIUS, others at their render.r mais en grand
+    const renderRadii = bodies.map(b => Math.min(b.render.r * 0.7, ALIGN_SUN_CAP_RADIUS));
+    scales = renderRadii.map((r,i) => r / bodies[i].render.r);
+    // Espacement = somme des rayons + gap
+    const gap = 0.5;
+    positions = [];
+    let cursor = -10; // start left
+    renderRadii.forEach((r,i) => {
+      cursor += r + (i === 0 ? 0 : gap);
+      positions.push(cursor);
+      cursor += r;
+    });
+    // recenter
+    const xMin = positions[0] - renderRadii[0];
+    const xMax = positions[positions.length-1] + renderRadii[renderRadii.length-1];
+    const center = (xMin + xMax) / 2;
+    positions = positions.map(x => x - center);
+    sunCapBadge.classList.add('active');
+  } else if(scale === 'distance'){
+    // Position = distance_sun_au scaled
+    const auScale = 14; // 1 AU = 14 scene units
+    positions = bodies.map(b => b.distance_sun_au * auScale - 10);
+    scales = bodies.map(()=>0.4); // toutes petites
+    sunCapBadge.classList.remove('active');
+  } else { // gravity
+    // x position = log gravity, scale = gravity ratio
+    const gMax = Math.max(...bodies.map(b => b.gravity_ms2));
+    positions = bodies.map((b,i) => -10 + i*5);
+    scales = bodies.map(b => Math.max(0.3, Math.min(1.5, b.gravity_ms2 / 9.81)));
+    sunCapBadge.classList.remove('active');
+  }
+
+  // Animate to new positions
+  const startStates = order.map(id => {
+    const grp = cosmosBodies[id];
+    return { pos: grp.position.clone(), scale: grp.userData.mesh.scale.x };
+  });
+  animate({from:{t:0}, to:{t:1}}, 1400,
+    (p)=>{
+      order.forEach((id, i) => {
+        const grp = cosmosBodies[id];
+        const targetPos = new THREE.Vector3(positions[i], ALIGN_Y, 0);
+        grp.position.lerpVectors(startStates[i].pos, targetPos, p.t);
+        const s = startStates[i].scale + (scales[i] - startStates[i].scale) * p.t;
+        grp.userData.mesh.scale.setScalar(s);
+        if(grp.userData.atmoLayers){
+          grp.userData.atmoLayers.forEach(m => m.scale.setScalar(s));
+        }
+      });
+    });
+
+  // Camera bird's eye
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  const camEnd = new THREE.Vector3(0, 6, 18);
+  const tgtEnd = new THREE.Vector3(0, ALIGN_Y, 0);
+  animate({from:{t:0}, to:{t:1}}, 1400,
+    (p)=>{
+      camera.position.lerpVectors(camStart, camEnd, p.t);
+      controls.target.lerpVectors(tgtStart, tgtEnd, p.t);
+    });
+  return true;
+}
+
+// B2 — résoudre n'importe quel body (planète/Sun/lune) par id
+function findBodySpec(id){
+  const planet = COSMOS_BODIES.find(b => b.id === id);
+  if(planet) return planet;
+  const moon = COSMOS_MOONS.find(m => m.id === id);
+  if(moon) return moon;
+  return null;
+}
+
+// B2 — Cinema flyTo : caméra survole le body et orbiter autour pendant durationMs
+function cinemaFlyTo(bodyId, durationMs = 8000){
+  const body = cosmosBodies[bodyId] || cosmosMoons[bodyId];
+  if(!body) return false;
+  const r = body.userData?.body?.render?.r ?? 1;
+  const _wp = new THREE.Vector3();
+
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  const dist = Math.max(r * 4.5, 3);
+
+  const t0 = performance.now();
+  function step(){
+    const elapsed = performance.now() - t0;
+    const p = Math.min(1, elapsed / durationMs);
+    body.getWorldPosition(_wp);
+    const tgt = _wp.clone();
+    // Orbital camera : tourne autour du body sur un demi-tour pendant la durée
+    const angle = p * Math.PI;
+    const orbitX = Math.cos(angle) * dist;
+    const orbitZ = Math.sin(angle) * dist;
+    const orbitY = dist * 0.3;
+    const camPos = tgt.clone().add(new THREE.Vector3(orbitX, orbitY, orbitZ));
+
+    if(p < 0.15){
+      // Phase 1 : approche depuis position courante
+      camera.position.lerpVectors(camStart, camPos, p / 0.15);
+      controls.target.lerpVectors(tgtStart, tgt, p / 0.15);
+    } else {
+      camera.position.copy(camPos);
+      controls.target.copy(tgt);
+    }
+    if(p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+  return true;
+}
+
+// =================================================================
+// B3 — ISS : petit satellite en orbite locale autour Earth
+// B-Final phase 1 : fetch live api.open-notify.org/iss-now.json
+// =================================================================
+let issGroup = null;
+let _issLiveInterval = null;
+let _issIsLive = false;
+
+function buildISS(){
+  if(issGroup) return issGroup;
+  const earthBody = cosmosBodies['earth'];
+  if(!earthBody) return null;
+  issGroup = new THREE.Group();
+  issGroup.userData.bodyId = 'iss';
+  // ISS = octaèdre doré
+  const issGeom = new THREE.OctahedronGeometry(0.04, 0);
+  const issMat = new THREE.MeshBasicMaterial({ color:0xffffaa, toneMapped:false });
+  const issMesh = new THREE.Mesh(issGeom, issMat);
+  issMesh.layers.enable(LAYER_BLOOM);
+  issGroup.add(issMesh);
+  // Orbite locale Earth (rayon 1.15 dans le space Earth = ~408 km au-dessus surface en proportion)
+  const orbR = 1.15;
+  issGroup.userData.orbitR = orbR;
+  issGroup.userData.orbitAngle = 0;
+  issGroup.userData.mesh = issMesh;
+  // Trajectory ring (orbite visualisée)
+  const orbitPositions = [];
+  for(let i=0; i<=128; i++){
+    const a = (i/128) * Math.PI * 2;
+    orbitPositions.push(Math.cos(a)*orbR, 0.05, Math.sin(a)*orbR);
+  }
+  const orbitGeom = new THREE.BufferGeometry();
+  orbitGeom.setAttribute('position', new THREE.Float32BufferAttribute(orbitPositions, 3));
+  const orbitMat = new THREE.LineBasicMaterial({ color:0xffffaa, transparent:true, opacity:0.35 });
+  const orbitLine = new THREE.Line(orbitGeom, orbitMat);
+  issGroup.add(orbitLine);
+  issGroup.userData.orbitLine = orbitLine;
+  // Inclinaison ISS ~51.6° par rapport à équateur (utilisée en mode procédural uniquement)
+  issGroup.rotation.x = 51.6 * Math.PI / 180;
+  earthBody.add(issGroup);
+  issGroup.visible = false;
+  return issGroup;
+}
+
+// HUD badge ISS Live
+const issLiveHud = document.createElement('div');
+issLiveHud.id = 'iss-live-hud';
+issLiveHud.style.cssText = 'position:fixed;right:18px;top:54px;color:#ffeeaa;'
+  + 'font-family:Consolas,monospace;font-size:10px;letter-spacing:.08em;'
+  + 'z-index:5;text-shadow:0 0 6px rgba(255,200,80,.5);display:none';
+document.body.appendChild(issLiveHud);
+function _updateISSLiveHud(pos){
+  issLiveHud.style.display = '';
+  const latS = pos.lat >= 0 ? `${pos.lat.toFixed(2)}°N` : `${(-pos.lat).toFixed(2)}°S`;
+  const lonS = pos.lon >= 0 ? `${pos.lon.toFixed(2)}°E` : `${(-pos.lon).toFixed(2)}°W`;
+  let extra = '';
+  if(pos.alt_km != null) extra += ` · alt ${pos.alt_km.toFixed(0)} km`;
+  if(pos.vel_kmh != null) extra += ` · ${(pos.vel_kmh).toFixed(0)} km/h`;
+  issLiveHud.innerHTML = `🛰 ISS LIVE · ${latS} ${lonS}${extra} `
+    + `<span style="opacity:.5">(${pos.source||'live'})</span>`;
+}
+function _hideISSLiveHud(){ issLiveHud.style.display = 'none'; }
+
+async function _fetchISSPosition(){
+  // Source 1 : wheretheiss.at (350 req/5min, CORS *, payload riche : alt, vel)
+  try {
+    const r = await fetch('https://api.wheretheiss.at/v1/satellites/25544',
+                          { cache:'no-store' });
+    if(r.ok){
+      const j = await r.json();
+      return { lat: j.latitude, lon: j.longitude,
+               alt_km: j.altitude, vel_kmh: j.velocity, ts: j.timestamp,
+               source:'wheretheiss.at' };
+    }
+  } catch(e){ /* fall through */ }
+  // Source 2 : open-notify.org (fallback, souvent down)
+  try {
+    const r = await fetch('https://api.open-notify.org/iss-now.json',
+                          { cache:'no-store' });
+    if(r.ok){
+      const j = await r.json();
+      return { lat: parseFloat(j.iss_position.latitude),
+               lon: parseFloat(j.iss_position.longitude),
+               ts: j.timestamp, source:'open-notify.org' };
+    }
+  } catch(e){ /* fall through */ }
+  return null;
+}
+
+function _applyISSLatLon(lat, lon){
+  if(!issGroup || !issGroup.userData?.mesh) return;
+  const r = issGroup.userData.orbitR;
+  const latRad = lat * Math.PI / 180;
+  const lonRad = lon * Math.PI / 180;
+  // Three.js : Y = up, équateur dans plan XZ
+  issGroup.userData.mesh.position.set(
+    r * Math.cos(latRad) * Math.cos(lonRad),
+    r * Math.sin(latRad),
+    r * Math.cos(latRad) * Math.sin(lonRad)
+  );
+}
+
+async function _startISSLive(){
+  _issIsLive = true;
+  // Désactive l'inclinaison 51.6° : lat/lon est en référentiel équateur
+  if(issGroup) issGroup.rotation.x = 0;
+  // Cache le ring d'orbite (pas pertinent en mode lat/lon)
+  if(issGroup?.userData?.orbitLine) issGroup.userData.orbitLine.visible = false;
+
+  const tick = async () => {
+    const pos = await _fetchISSPosition();
+    if(pos){
+      _applyISSLatLon(pos.lat, pos.lon);
+      _updateISSLiveHud(pos);
+    } else {
+      // Fail silencieux, fallback procédural reprend la main
+      issLiveHud.innerHTML = '🛰 ISS LIVE · fetch fail (fallback procédural)';
+    }
+  };
+  await tick(); // immédiat pour ne pas attendre 5s
+  if(_issLiveInterval) clearInterval(_issLiveInterval);
+  _issLiveInterval = setInterval(tick, 5000);
+}
+
+function _stopISSLive(){
+  _issIsLive = false;
+  if(_issLiveInterval){ clearInterval(_issLiveInterval); _issLiveInterval = null; }
+  if(issGroup) issGroup.rotation.x = 51.6 * Math.PI / 180;
+  if(issGroup?.userData?.orbitLine) issGroup.userData.orbitLine.visible = true;
+  _hideISSLiveHud();
+}
+
+// =================================================================
+// B3 — Comète : sphère + queue point cloud étirée
+// =================================================================
+const cometsGroup = new THREE.Group();
+cometsGroup.visible = false;
+cosmosGroup.add(cometsGroup);
+function buildComet(name, perihelion, aphelion, color = 0x88ddff){
+  const grp = new THREE.Group();
+  grp.userData.cometName = name;
+  // Sphère noyau
+  const coreGeom = new THREE.SphereGeometry(0.15, 16, 16);
+  const coreMat = new THREE.MeshBasicMaterial({ color:0xffffff, toneMapped:false });
+  const core = new THREE.Mesh(coreGeom, coreMat);
+  core.layers.enable(LAYER_BLOOM);
+  grp.add(core);
+  // Queue : 600 points étirés en arrière du noyau (vers extérieur opposé Sun)
+  const tailCount = 600;
+  const tailGeom = new THREE.BufferGeometry();
+  const tailPos = new Float32Array(tailCount * 3);
+  const tailCol = new Float32Array(tailCount * 3);
+  for(let i=0; i<tailCount; i++){
+    const tNorm = i / tailCount;
+    tailPos[i*3]   = -tNorm * 4.5 + (Math.random()-0.5) * 0.3;
+    tailPos[i*3+1] = (Math.random()-0.5) * (0.1 + tNorm*0.6);
+    tailPos[i*3+2] = (Math.random()-0.5) * (0.1 + tNorm*0.6);
+    const c = new THREE.Color(color);
+    tailCol[i*3]   = c.r * (1.0 - tNorm*0.5);
+    tailCol[i*3+1] = c.g * (1.0 - tNorm*0.5);
+    tailCol[i*3+2] = c.b * (1.0 - tNorm*0.5);
+  }
+  tailGeom.setAttribute('position', new THREE.BufferAttribute(tailPos, 3));
+  tailGeom.setAttribute('color', new THREE.BufferAttribute(tailCol, 3));
+  const tailMat = new THREE.PointsMaterial({
+    size:0.05, vertexColors:true, transparent:true, opacity:0.55,
+    blending:THREE.AdditiveBlending, depthWrite:false
+  });
+  const tail = new THREE.Points(tailGeom, tailMat);
+  grp.add(tail);
+  grp.userData.tail = tail;
+  grp.userData.peri = perihelion;
+  grp.userData.aph = aphelion;
+  grp.userData.angle = Math.random() * Math.PI * 2;
+  return grp;
+}
+
+// =================================================================
+// B-Final phase 2/3 : APIs NASA live (NeoWs astéroïdes + DONKI météo)
+// =================================================================
+// DEMO_KEY = clé NASA partagée (30 req/h, 50/jour) — suffisant pour POC.
+// Pour un vrai déploiement, remplacer par clé personnelle gratuite.
+const NASA_API_KEY = 'DEMO_KEY';
+
+// HUD badges live (NEO + DONKI)
+const liveDataHud = document.createElement('div');
+liveDataHud.id = 'live-data-hud';
+liveDataHud.style.cssText = 'position:fixed;left:18px;bottom:46px;color:#aaffcc;'
+  + 'font-family:Consolas,monospace;font-size:10px;letter-spacing:.08em;'
+  + 'z-index:5;text-shadow:0 0 6px rgba(120,255,200,.3);display:none;'
+  + 'max-width:420px;line-height:1.6';
+document.body.appendChild(liveDataHud);
+function _setLiveDataHud(html){
+  if(!html){ liveDataHud.style.display='none'; return; }
+  liveDataHud.style.display = '';
+  liveDataHud.innerHTML = html;
+}
+
+// --- Phase 2 : NeoWs feed (astéroïdes proches de la Terre) ---
+const neoGroup = new THREE.Group();
+neoGroup.visible = false;
+cosmosGroup.add(neoGroup);
+
+async function _fetchNeoFeed(){
+  const today = new Date();
+  const start = new Date(today.getTime() - 6*24*3600*1000);
+  const fmt = d => d.toISOString().slice(0,10);
+  const url = `https://api.nasa.gov/neo/rest/v1/feed?start_date=${fmt(start)}`
+    + `&end_date=${fmt(today)}&api_key=${NASA_API_KEY}`;
+  try {
+    const r = await fetch(url, { cache:'no-store' });
+    if(!r.ok) return null;
+    const j = await r.json();
+    return j.near_earth_objects || null;
+  } catch(e){ console.warn('[neows] fetch fail', e); return null; }
+}
+
+function _buildNeoMeshes(neos){
+  while(neoGroup.children.length > 0) neoGroup.remove(neoGroup.children[0]);
+  const earthBody = cosmosBodies['earth'];
+  if(!earthBody) return { count:0 };
+  const earthPos = new THREE.Vector3();
+  earthBody.getWorldPosition(earthPos);
+
+  let count = 0, hazardous = 0, biggest = null;
+  Object.values(neos).forEach(dayList => {
+    dayList.forEach(neo => {
+      const dia = neo.estimated_diameter?.meters?.estimated_diameter_max || 100;
+      const haz = !!neo.is_potentially_hazardous_asteroid;
+      const cad = neo.close_approach_data?.[0];
+      const missKm = parseFloat(cad?.miss_distance?.kilometers || '1000000');
+      // Visu : taille log (50m -> 0.13, 1km -> 0.24, 10km -> 0.32)
+      const size = Math.max(0.05, Math.log10(Math.max(50, dia)) * 0.08);
+      // Distance scale : log10(missKm) clampé entre 2 et 8 unités
+      const dist = Math.min(8, Math.max(2.5, Math.log10(Math.max(10000, missKm)) - 1));
+      const ang = Math.random() * Math.PI * 2;
+      const yJit = (Math.random() - 0.5) * 1.5;
+      const geom = new THREE.IcosahedronGeometry(size, 0);
+      const mat = new THREE.MeshStandardMaterial({
+        color: haz ? 0xff3344 : 0xffaa55,
+        emissive: haz ? 0x440011 : 0x221100,
+        roughness: 0.92, metalness: 0.08
+      });
+      const m = new THREE.Mesh(geom, mat);
+      m.position.set(
+        earthPos.x + Math.cos(ang) * dist,
+        earthPos.y + yJit,
+        earthPos.z + Math.sin(ang) * dist
+      );
+      m.userData.neo = {
+        name: neo.name, diameter_m: Math.round(dia),
+        hazardous: haz, miss_km: Math.round(missKm),
+        velocity_kms: parseFloat(cad?.relative_velocity?.kilometers_per_second || 0).toFixed(1)
+      };
+      m.userData.spin = new THREE.Vector3(Math.random(), Math.random(), Math.random()).normalize();
+      m.userData.spinSpeed = (Math.random() - 0.5) * 2;
+      neoGroup.add(m);
+      count++;
+      if(haz) hazardous++;
+      if(!biggest || dia > biggest.dia) biggest = { name:neo.name, dia };
+    });
+  });
+  return { count, hazardous, biggest };
+}
+
+// --- Phase 3 : DONKI flares + CME (météo spatiale 7 jours) ---
+let _donkiData = null;
+async function _fetchDonki7Days(){
+  const today = new Date();
+  const start = new Date(today.getTime() - 6*24*3600*1000);
+  const fmt = d => d.toISOString().slice(0,10);
+  const urlFLR = `https://api.nasa.gov/DONKI/FLR?startDate=${fmt(start)}`
+    + `&endDate=${fmt(today)}&api_key=${NASA_API_KEY}`;
+  const urlCME = `https://api.nasa.gov/DONKI/CME?startDate=${fmt(start)}`
+    + `&endDate=${fmt(today)}&api_key=${NASA_API_KEY}`;
+  try {
+    const [rF, rC] = await Promise.all([
+      fetch(urlFLR, { cache:'no-store' }),
+      fetch(urlCME, { cache:'no-store' })
+    ]);
+    const flrArr = rF.ok ? await rF.json() : [];
+    const cmeArr = rC.ok ? await rC.json() : [];
+    return {
+      flares: Array.isArray(flrArr) ? flrArr.length : 0,
+      cmes:   Array.isArray(cmeArr) ? cmeArr.length : 0,
+      flrSample: Array.isArray(flrArr) ? flrArr.slice(0,3) : [],
+      cmeSample: Array.isArray(cmeArr) ? cmeArr.slice(0,3) : []
+    };
+  } catch(e){ console.warn('[donki] fetch fail', e); return null; }
+}
+
+function _setSpaceWindIntensity(intensity){
+  // intensity 1.0 = baseline, 2-3 = forte tempête solaire
+  if(!spaceWeatherGroup?.userData?.particles) return;
+  const points = spaceWeatherGroup.userData.particles;
+  points.material.size = 0.20 * intensity;
+  points.material.opacity = Math.min(0.85, 0.55 * intensity);
+  spaceWeatherGroup.userData.intensity = intensity;
+}
+
+// =================================================================
+// v2.4.0 — Story-board narratif Chief Engineer Briefing (25s)
+// Vision Kimi : "la beauté vient des chiffres", pas de pseudo-poésie
+// =================================================================
+const PLANET_STORIES = {
+  venus: [
+    { t: 0,     text: "Vénus n'est pas une planète, c'est une chambre de pression.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "L'atmosphère est <strong>92 fois plus dense</strong> que la vôtre — assez pour écraser un sous-marin moderne.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "La température fait fondre le plomb : <strong>468 °C</strong> en surface, jour comme nuit. Aucun répit.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "Pourtant à <strong>50 km d'altitude</strong>, la pression est exactement d'1 atmosphère terrestre.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "Le seul endroit du système où une base humaine flottante n'aurait besoin que d'un blindage anti-acide.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  mars: [
+    { t: 0,     text: "Mars a tout perdu. Atmosphère, océans, champ magnétique. Il en reste un témoin oxydé.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "<strong>Olympus Mons</strong> : 21,9 km de haut. Trois Everest empilés. Le plus grand volcan du système.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "Une journée martienne : <strong>24h 37min</strong>. Vous y dormiriez bien.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "Sous la surface : de la <strong>glace d'eau</strong>. Beaucoup. Suffisant pour une colonie auto-suffisante.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "Cible n°1 de l'humanité hors-Terre. Perseverance prélève des échantillons depuis 2021 pour un retour vers 2033.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  jupiter: [
+    { t: 0,     text: "Jupiter n'est pas une planète. C'est une étoile qui n'a pas réussi son examen.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "Sa <strong>Grande Tache Rouge</strong> tournoie depuis au moins 350 ans. Trois Terres y tiendraient.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "Plus de <strong>95 lunes</strong>. Io vomit du soufre. Europa cache un océan. Ganymède dépasse Mercure.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "Sans Jupiter qui aspire les comètes errantes, la Terre serait un tir aux pigeons cosmique.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "Notre garde du corps gravitationnel.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  saturn: [
+    { t: 0,     text: "Saturne pourrait flotter. Sa densité moyenne est inférieure à celle de l'eau.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "Les <strong>anneaux</strong> font 282 000 km de large mais à peine 10 mètres d'épaisseur. Un disque de glace plus fin qu'une feuille de papier mise à l'échelle.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "<strong>Titan</strong> : la seule lune avec une atmosphère épaisse. Pluie de méthane, lacs d'éthane, nuages d'hydrocarbures.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "<strong>Encelade</strong> crache des geysers d'eau salée — un océan global sous sa glace.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "Cassini a passé 13 ans là-bas, jusqu'au plongeon final dans l'atmosphère, le 15 septembre 2017.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  mercury: [
+    { t: 0,     text: "Mercure est un fossile. Sa surface n'a pas changé depuis 4 milliards d'années.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "Pas d'atmosphère. Le jour : <strong>430 °C</strong>. La nuit : <strong>−180 °C</strong>. Plus grand écart thermique du système.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "Une journée mercurienne dure deux années mercuriennes. Le Soleil y fait des allers-retours dans le ciel.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "Son noyau de fer fait <strong>3000 km de rayon</strong>. Une boule de métal habillée d'une mince écorce de roche.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "BepiColombo arrive en orbite stable en 2026. Première vraie cartographie.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  earth: [
+    { t: 0,     text: "Vous êtes là. La seule planète connue où ces mots ont un sens.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "<strong>71 %</strong> d'eau liquide. Une magnétosphère qui dévie le vent solaire. Une lune assez grosse pour stabiliser l'axe.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "L'oxygène libre dans l'atmosphère est une signature de vie. Un détecteur d'exoplanètes à <strong>100 années-lumière</strong> le verrait clignoter.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "Distance moyenne au Soleil : <strong>1 unité astronomique</strong>. La définition même de la zone habitable.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "Aucune autre planète connue ne réunit ces conditions. Pour l'instant.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  uranus: [
+    { t: 0,     text: "Uranus tourne couchée. Son axe de rotation est presque parallèle à son orbite.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "Ses pôles voient <strong>42 ans de jour</strong>, puis <strong>42 ans de nuit</strong>. Le système le plus extrême en saisons.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "Sa couleur cyan vient du <strong>méthane</strong> atmosphérique, qui absorbe le rouge et renvoie le bleu.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "Voyager 2 l'a survolée en 1986, à 81 500 km. Aucune sonde n'y est retournée depuis.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "27 lunes nommées d'après Shakespeare et Pope, pas la mythologie. Anomalie historique signée William Herschel.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ],
+  neptune: [
+    { t: 0,     text: "Neptune fut découverte par calcul mathématique avant d'être observée. Triomphe de la mécanique céleste, en 1846.",
+                meta: "Briefing · 1/5", cam: 'arc-1' },
+    { t: 5500,  text: "Ses vents soufflent à <strong>2100 km/h</strong>. Les plus rapides du système solaire. Mach 1.7 dans l'atmosphère.",
+                meta: "Briefing · 2/5", cam: 'arc-2' },
+    { t: 11000, text: "Une année neptunienne dure <strong>165 années terrestres</strong>. Elle vient de boucler son premier tour depuis sa découverte en 2011.",
+                meta: "Briefing · 3/5", cam: 'arc-3' },
+    { t: 16500, text: "<strong>Triton</strong>, sa plus grosse lune, tourne à l'envers. Elle a été capturée à la ceinture de Kuiper, et se laisse lentement aspirer.",
+                meta: "Briefing · 4/5", cam: 'arc-4' },
+    { t: 22000, text: "À 4,5 milliards de kilomètres du Soleil, sa lumière est <strong>900 fois plus faible</strong> qu'ici. Pourtant son cœur reste chaud.",
+                meta: "Briefing · 5/5", cam: 'pull-out' }
+  ]
+};
+
+// ===== Voice delegation : Friday (Jarvis main) parle, pas Web Speech =====
+//
+// Architecture : ce POC EST destiné à être intégré dans Jarvis. Friday a déjà
+// ses pipelines TTS (Piper FR-tom, Kokoro, ElevenLabs voice cloning, Coqui
+// XTTS) + voice FX jarvis_mcu. Lui ajouter une 2e voix Web Speech (Hortense
+// Microsoft) = incohérence d'identité + qualité dégradée.
+//
+// Pattern correct : sur chaque beat, on EMET un CustomEvent 'cosmos-story-beat'
+// avec le texte. Le futur bridge Jarvis (WebSocket vers backend ou postMessage
+// si embedded iframe) écoute cet event et délègue au pipeline TTS Friday.
+//
+// Le flag _storyTTSPreview reste pour debugging standalone uniquement (Hortense
+// fallback si on teste le POC seul, sans Jarvis). OFF par défaut.
+let _storyTTSPreview = false;
+let _storyVoice = null;
+function _initStoryVoice(){
+  if(!('speechSynthesis' in window)) return;
+  const pickVoice = () => {
+    const voices = speechSynthesis.getVoices();
+    if(!voices.length) return;
+    _storyVoice =
+      voices.find(v => /fr-FR/i.test(v.lang)) ||
+      voices.find(v => /^fr/i.test(v.lang)) || null;
+  };
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+_initStoryVoice();
+
+function _emitStoryBeatEvent(beat){
+  // Texte plain pour TTS, garde HTML version pour overlay
+  const plain = beat.text.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const detail = { text: plain, html: beat.text, meta: beat.meta, cam: beat.cam };
+  // 1) Event local pour scripts in-page (debug, dev)
+  window.dispatchEvent(new CustomEvent('cosmos-story-beat', { detail }));
+  // 2) postMessage parent si POC dans iframe (bridge Jarvis main)
+  if(_isEmbedded){
+    try { window.parent.postMessage({ type:'cosmos-story-beat', detail }, '*'); }
+    catch(e){ /* parent cross-origin restriction, silencieux */ }
+  }
+}
+
+function _speakStoryBeat(text){
+  // No-op si preview désactivé (cas normal : Friday gère via l'event)
+  if(!_storyTTSPreview || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const plain = text.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const utt = new SpeechSynthesisUtterance(plain);
+    utt.lang = 'fr-FR';
+    utt.rate = 0.95;
+    utt.volume = 0.85;
+    utt.pitch = 0.95;
+    if(_storyVoice) utt.voice = _storyVoice;
+    speechSynthesis.speak(utt);
+  } catch(e){ console.warn('[story-tts-preview] speak fail', e); }
+}
+
+const storyOverlay = document.createElement('div');
+storyOverlay.id = 'story-overlay';
+storyOverlay.innerHTML = '<div class="story-beat"></div><div class="story-quote"></div><div class="story-meta"></div>';
+document.body.appendChild(storyOverlay);
+const _storyBeatEl = storyOverlay.querySelector('.story-beat');
+const _storyQuoteEl = storyOverlay.querySelector('.story-quote');
+const _storyMetaEl = storyOverlay.querySelector('.story-meta');
+
+let _storyTimers = [];
+let _storyAbort = null;
+
+function _showStoryBeat(beat){
+  storyOverlay.classList.remove('show');
+  setTimeout(() => {
+    _storyQuoteEl.innerHTML = beat.text;
+    _storyMetaEl.innerHTML = beat.meta || '';
+    _storyBeatEl.innerHTML = beat.cam || '';
+    storyOverlay.classList.add('show');
+    // Émet l'event pour le bridge Jarvis (Friday parle via Piper/ElevenLabs)
+    _emitStoryBeatEvent(beat);
+    // Fallback preview standalone : Web Speech (off par défaut)
+    _speakStoryBeat(beat.text);
+  }, 350);
+}
+
+function _applyStoryCamera(name, camKey){
+  const body = cosmosBodies[name] || cosmosMoons[name];
+  if(!body) return;
+  const r = body.userData?.body?.render?.r ?? 1;
+  // Profils de camera arc autour du corps (angle/dist/height multipliers)
+  const cams = {
+    'arc-1':    { angle: 0.0, dist: 4.5, hMul: 0.20 },
+    'arc-2':    { angle: 1.2, dist: 3.2, hMul: 0.10 },
+    'arc-3':    { angle: 2.3, dist: 2.6, hMul:-0.15 },
+    'arc-4':    { angle: 3.5, dist: 4.0, hMul: 0.30 },
+    'pull-out': { angle: 4.8, dist: 12.0, hMul: 0.80 }
+  };
+  const o = cams[camKey] || cams['arc-1'];
+  const dist = Math.max(r * o.dist, 3);
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  animate({ from:{t:0}, to:{t:1} }, 4500, (p) => {
+    if(_storyAbort?.aborted) return;
+    const _wp = new THREE.Vector3();
+    body.getWorldPosition(_wp);
+    const liveCam = _wp.clone().add(new THREE.Vector3(
+      Math.cos(o.angle) * dist,
+      o.hMul * dist,
+      Math.sin(o.angle) * dist
+    ));
+    camera.position.lerpVectors(camStart, liveCam, p.t);
+    controls.target.lerpVectors(tgtStart, _wp, p.t);
+  });
+}
+
+function _hideStoryOverlay(){
+  storyOverlay.classList.remove('show');
+  setTimeout(() => storyOverlay.classList.remove('active'), 800);
+}
+
+function playPlanetStory(name){
+  // Cancel toute story en cours
+  if(_storyAbort) _storyAbort.aborted = true;
+  _storyTimers.forEach(id => clearTimeout(id));
+  _storyTimers = [];
+  _storyAbort = { aborted: false };
+  const abort = _storyAbort;
+
+  const story = PLANET_STORIES[name];
+  if(!story) return false;
+
+  // Désactive lock-on (la story gère son propre suivi de caméra)
+  _lockedBodyId = null;
+  _updateLockHud();
+  storyOverlay.classList.add('active');
+
+  // Premier focus pour amener la caméra
+  focusBody(name, 4);
+  _lockedBodyId = null; // override le lock que focusBody vient de set
+  _updateLockHud();
+
+  // Programme les beats
+  story.forEach(beat => {
+    _storyTimers.push(setTimeout(() => {
+      if(abort.aborted) return;
+      _showStoryBeat(beat);
+      _applyStoryCamera(name, beat.cam);
+    }, beat.t + 1200)); // +1.2s pour laisser le focus initial démarrer
+  });
+
+  // End : 26s + 1.2s offset = 27.2s, on laisse le dernier beat respirer 3.5s
+  _storyTimers.push(setTimeout(() => {
+    if(abort.aborted) return;
+    _hideStoryOverlay();
+    _lockedBodyId = name;
+    _updateLockHud();
+  }, 27500));
+
+  return true;
+}
+
+function stopPlanetStory(){
+  if(_storyAbort) _storyAbort.aborted = true;
+  _storyTimers.forEach(id => clearTimeout(id));
+  _storyTimers = [];
+  _hideStoryOverlay();
+  if('speechSynthesis' in window) speechSynthesis.cancel();
+}
+
+// =================================================================
+// B3 — Ceinture d'astéroïdes : 200 cubes/octa entre Mars (21) et Jupiter (30)
+// =================================================================
+const asteroidBeltGroup = new THREE.Group();
+asteroidBeltGroup.visible = false;
+cosmosGroup.add(asteroidBeltGroup);
+function buildAsteroidBelt(){
+  if(asteroidBeltGroup.children.length > 0) return;
+  const ASTEROID_COUNT = 250;
+  const beltMin = 24.5, beltMax = 27.5;
+  for(let i=0; i<ASTEROID_COUNT; i++){
+    const r = beltMin + Math.random() * (beltMax - beltMin);
+    const angle = Math.random() * Math.PI * 2;
+    const yJitter = (Math.random() - 0.5) * 0.5;
+    const size = 0.04 + Math.random() * 0.10;
+    const geom = Math.random() < 0.5 ? new THREE.OctahedronGeometry(size) : new THREE.IcosahedronGeometry(size, 0);
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setHSL(0.08, 0.3, 0.35 + Math.random()*0.15),
+      roughness:0.95, metalness:0.05
+    });
+    const ast = new THREE.Mesh(geom, mat);
+    ast.position.set(Math.cos(angle)*r, yJitter, Math.sin(angle)*r);
+    ast.userData.r = r;
+    ast.userData.angle = angle;
+    ast.userData.speed = (1.0 / Math.sqrt(r)) * 0.04 * (0.9 + Math.random()*0.2);
+    ast.userData.spin = new THREE.Vector3(Math.random(), Math.random(), Math.random()).normalize();
+    ast.userData.spinSpeed = (Math.random() - 0.5) * 1.5;
+    asteroidBeltGroup.add(ast);
+  }
+}
+
+// =================================================================
+// B3 — Solar flares : sphere flares + solar wind particles autour Sun
+// =================================================================
+const spaceWeatherGroup = new THREE.Group();
+spaceWeatherGroup.visible = false;
+cosmosGroup.add(spaceWeatherGroup);
+function buildSpaceWeather(){
+  if(spaceWeatherGroup.children.length > 0) return;
+  const sunBody = cosmosBodies['sun'];
+  if(!sunBody) return;
+  // Solar wind particles : 2000 points partant du Soleil radialement
+  const PARTICLE_COUNT = 2000;
+  const wpGeom = new THREE.BufferGeometry();
+  const wpPos = new Float32Array(PARTICLE_COUNT * 3);
+  const wpCol = new Float32Array(PARTICLE_COUNT * 3);
+  const wpVel = new Float32Array(PARTICLE_COUNT); // distance from Sun (animée)
+  for(let i=0; i<PARTICLE_COUNT; i++){
+    const u = Math.random()*2 - 1;
+    const phi = Math.random()*Math.PI*2;
+    const sinTh = Math.sqrt(1 - u*u);
+    const dx = sinTh * Math.cos(phi);
+    const dy = u;
+    const dz = sinTh * Math.sin(phi);
+    const r = 5 + Math.random() * 60;
+    wpPos[i*3]   = dx * r;
+    wpPos[i*3+1] = dy * r;
+    wpPos[i*3+2] = dz * r;
+    // Jaune dore aligne sur la couleur signature du Soleil (#ffd36a = 1, 0.83, 0.42)
+    // pour evoquer le vent solaire et non des debris poussiereux.
+    wpCol[i*3]   = 1.0;
+    wpCol[i*3+1] = 0.78 + Math.random()*0.18;  // G : 0.78-0.96
+    wpCol[i*3+2] = 0.30 + Math.random()*0.25;  // B : 0.30-0.55
+    wpVel[i] = r;
+  }
+  wpGeom.setAttribute('position', new THREE.BufferAttribute(wpPos, 3));
+  wpGeom.setAttribute('color', new THREE.BufferAttribute(wpCol, 3));
+  const wpMat = new THREE.PointsMaterial({
+    size:0.20, vertexColors:true, transparent:true, opacity:0.55,
+    blending:THREE.AdditiveBlending, depthWrite:false
+  });
+  const wpPoints = new THREE.Points(wpGeom, wpMat);
+  wpPoints.userData.vel = wpVel;
+  spaceWeatherGroup.add(wpPoints);
+  spaceWeatherGroup.userData.particles = wpPoints;
+}
+
+// =================================================================
+// B3 — Eclipse / Transit : alignement Sun-Earth-Moon ou Sun-Mercury-Earth
+// =================================================================
+function showEclipse(kind = 'solar'){
+  // Alignement Sun(0,0,0) - Earth - Moon (ou Sun - Moon - Earth pour solaire)
+  const earthBody = cosmosBodies['earth'];
+  const moon = cosmosMoons['moon'];
+  if(!earthBody || !moon) return false;
+  // Force angle Earth orbit a alignment courant (pas modif), force position Lune
+  // sur la ligne Sun-Earth selon kind : solaire = Lune ENTRE Sun et Earth ;
+  // lunaire = Lune au-delà d'Earth depuis Sun.
+  const earthPos = earthBody.position.clone();
+  const sunDir = earthPos.clone().normalize();
+  if(kind === 'solar'){
+    // Lune entre Sun et Earth (côté Sun)
+    moon.userData.orbitAngle = Math.atan2(-sunDir.z, -sunDir.x);
+  } else {
+    // Lune derrière Earth (opposé Sun)
+    moon.userData.orbitAngle = Math.atan2(sunDir.z, sunDir.x);
+  }
+  // Caméra : vue de côté depuis Earth
+  const camPos = earthPos.clone().add(new THREE.Vector3(0, 1.5, 4.5));
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  animate({from:{t:0}, to:{t:1}}, 1500,
+    (p)=>{
+      camera.position.lerpVectors(camStart, camPos, p.t);
+      controls.target.lerpVectors(tgtStart, earthPos, p.t);
+    });
+  return { ok:true, kind };
+}
+
+function showTransit(body = 'mercury'){
+  // Aligne body entre Sun et Earth
+  const earthBody = cosmosBodies['earth'];
+  const transit = cosmosBodies[body];
+  if(!earthBody || !transit) return false;
+  const earthPos = earthBody.position.clone();
+  // Place transit body sur la ligne Sun(0)-Earth, à sa distance orbital
+  const dirEarth = earthPos.clone().normalize();
+  const transitR = transit.userData.orbitDist;
+  transit.userData.orbitAngle = Math.atan2(dirEarth.z, dirEarth.x);
+  transit.position.set(Math.cos(transit.userData.orbitAngle)*transitR, 0, Math.sin(transit.userData.orbitAngle)*transitR);
+  // Caméra : vue depuis Earth vers Sun
+  const camPos = earthPos.clone().add(new THREE.Vector3(0, 0.3, 0));
+  const tgt = new THREE.Vector3(0,0,0);
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  animate({from:{t:0}, to:{t:1}}, 1500,
+    (p)=>{
+      camera.position.lerpVectors(camStart, camPos, p.t);
+      controls.target.lerpVectors(tgtStart, tgt, p.t);
+    });
+  return { ok:true, body };
+}
+
+// =================================================================
+// B3 — Set perspective heliocentric / geocentric
+// =================================================================
+let _perspective = 'heliocentric';
+function setPerspective(mode){
+  _perspective = mode;
+  if(mode === 'geocentric'){
+    // Camera orbite Earth, target = Earth (Sun apparent autour)
+    const earthBody = cosmosBodies['earth'];
+    if(!earthBody) return false;
+    const _wp = new THREE.Vector3();
+    earthBody.getWorldPosition(_wp);
+    const camPos = _wp.clone().add(new THREE.Vector3(0, 4, 8));
+    const camStart = camera.position.clone();
+    const tgtStart = controls.target.clone();
+    animate({from:{t:0}, to:{t:1}}, 1700,
+      (p)=>{
+        camera.position.lerpVectors(camStart, camPos, p.t);
+        controls.target.lerpVectors(tgtStart, _wp, p.t);
+      });
+  } else {
+    // Heliocentric (par défaut) : camera vue système, target Sun
+    const camPos = new THREE.Vector3(0, 30, 95);
+    const camStart = camera.position.clone();
+    const tgtStart = controls.target.clone();
+    animate({from:{t:0}, to:{t:1}}, 1700,
+      (p)=>{
+        camera.position.lerpVectors(camStart, camPos, p.t);
+        controls.target.lerpVectors(tgtStart, new THREE.Vector3(0,0,0), p.t);
+      });
+  }
+  return { ok:true, mode };
+}
+
+// =================================================================
+// B4 — Helpers tools galactiques
+// =================================================================
+const distanceGroup = new THREE.Group();
+cosmosGroup.add(distanceGroup);
+
+function clearDistanceLines(){
+  while(distanceGroup.children.length > 0){
+    const obj = distanceGroup.children[0];
+    distanceGroup.remove(obj);
+    if(obj.geometry) obj.geometry.dispose();
+    if(obj.material) obj.material.dispose();
+  }
+}
+
+function showDistance(idA, idB){
+  clearDistanceLines();
+  const a = cosmosBodies[idA] || cosmosMoons[idA];
+  const b = cosmosBodies[idB] || cosmosMoons[idB];
+  if(!a || !b) return false;
+  const _wp = new THREE.Vector3();
+  a.getWorldPosition(_wp); const pA = _wp.clone();
+  b.getWorldPosition(_wp); const pB = _wp.clone();
+
+  // Ligne pointillée entre pA et pB
+  const lineGeom = new THREE.BufferGeometry().setFromPoints([pA, pB]);
+  const lineMat = new THREE.LineDashedMaterial({
+    color: 0x00ffd3, transparent:true, opacity:0.7,
+    dashSize: 0.5, gapSize: 0.3, depthWrite:false,
+  });
+  const line = new THREE.Line(lineGeom, lineMat);
+  line.computeLineDistances();
+  distanceGroup.add(line);
+
+  // Calcul distance réelle (depuis cosmos_bodies — distance_sun_au * 1AU = 149.6e6 km)
+  const specA = findBodySpec(idA), specB = findBodySpec(idB);
+  let distKm = '—';
+  if(specA && specB){
+    const auA = specA.distance_sun_au || 0;
+    const auB = specB.distance_sun_au || 0;
+    // approximation simple : différence de rayons orbitaux (linéaire), pas tenant compte des angles
+    distKm = Math.abs(auA - auB) * 149.6e6;
+  }
+  const distAU = distKm !== '—' ? (distKm / 149.6e6).toFixed(3) : '—';
+  const lightMin = distKm !== '—' ? (distKm / (299792 * 60)).toFixed(2) : '—';
+  const labelTxt = `${specA?.name || idA} ↔ ${specB?.name || idB}\n${distKm !== '—' ? Math.round(distKm).toLocaleString('fr-FR') + ' km' : '—'}\n${distAU} UA · ${lightMin} min lum.`;
+
+  // Sprite label au milieu
+  const canvas = document.createElement('canvas');
+  canvas.width = 384; canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(4,12,22,0.85)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = 'rgba(0,255,211,0.7)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, canvas.width-4, canvas.height-4);
+  ctx.fillStyle = 'rgba(0,255,211,0.95)';
+  ctx.font = 'bold 22px Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(0,255,211,0.6)';
+  ctx.shadowBlur = 8;
+  const lines = labelTxt.split('\n');
+  lines.forEach((ln, i) => ctx.fillText(ln, canvas.width/2, 36 + i*32));
+  const labelTex = new THREE.CanvasTexture(canvas);
+  const labelMat = new THREE.SpriteMaterial({ map:labelTex, transparent:true, depthWrite:false });
+  const sprite = new THREE.Sprite(labelMat);
+  sprite.position.copy(pA.clone().add(pB).multiplyScalar(0.5));
+  sprite.scale.set(8, 2.6, 1);
+  distanceGroup.add(sprite);
+
+  return true;
+}
+
+function explainOrbit(bodyId){
+  const idx = ['mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'].indexOf(bodyId);
+  if(idx < 0) return false;
+  const orbit = cosmosOrbits[idx];
+  if(!orbit) return false;
+  // Sauvegarde opacité originale
+  const origOpacity = orbit.material.opacity;
+  const origColor = orbit.material.color.clone();
+  orbit.material.color.set(0x00ffd3); // cyan vif
+  // Animation pulse 5s
+  const t0 = performance.now();
+  function pulse(){
+    const elapsed = performance.now() - t0;
+    if(elapsed >= 5000){
+      orbit.material.opacity = origOpacity;
+      orbit.material.color.copy(origColor);
+      return;
+    }
+    const t = elapsed / 1000;
+    orbit.material.opacity = 0.4 + 0.5 * Math.abs(Math.sin(t * 3.0));
+    requestAnimationFrame(pulse);
+  }
+  pulse();
+  return true;
+}
+
+function viewFromPlanet(bodyId){
+  const body = cosmosBodies[bodyId] || cosmosMoons[bodyId];
+  if(!body) return false;
+  const _wp = new THREE.Vector3();
+  body.getWorldPosition(_wp);
+  const r = body.userData?.body?.render?.r ?? 1;
+  // Caméra : juste au-dessus du body, légèrement décalée
+  const surfaceOffset = new THREE.Vector3(r * 1.5, r * 1.5, r * 1.5);
+  const camPos = _wp.clone().add(surfaceOffset);
+  // Look at Soleil (origine)
+  const tgt = new THREE.Vector3(0, 0, 0);
+
+  const camStart = camera.position.clone();
+  const tgtStart = controls.target.clone();
+  animate({from:{t:0}, to:{t:1}}, 1500,
+    (p)=>{
+      camera.position.lerpVectors(camStart, camPos, p.t);
+      controls.target.lerpVectors(tgtStart, tgt, p.t);
+    });
+  return true;
+}
+
+function setGalaxyVisible(active){
+  galaxy.visible = !!active;
+  // Anim opacity sur 1.5s
+  const targetOp = active ? 0.65 : 0.0;
+  const startOp = galaxyMat.uniforms.uOpacity.value;
+  const t0 = performance.now();
+  function tick(){
+    const e = Math.min(1, (performance.now() - t0) / 1500);
+    galaxyMat.uniforms.uOpacity.value = startOp + (targetOp - startOp) * e;
+    if(e < 1) requestAnimationFrame(tick);
+    else if(!active) galaxy.visible = false;
+  }
+  if(active) galaxy.visible = true;
+  requestAnimationFrame(tick);
+}
+
+window.cosmos = {
+  open: () => { goCosmos(); return { ok:true, mode:'cosmos' }; },
+  close: () => {
+    if(currentMode === 'cosmos'){ goHolo(); }
+    return { ok:true, mode:currentMode };
+  },
+  focus_planet: (name, distMul=2.5) => {
+    // v2.8.1 — distMul par défaut 4 → 2.5 pour zoom plus serré (feedback author :
+    // focus était trop éloigné, on devait dire "zoome" en plus). 2.5 = on voit
+    // bien la planète + un peu d'orbite autour, pas claustrophobe.
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      const ok = focusBody(name, distMul);
+      if(ok) showCosmosPanel(name);
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name, distMul };
+  },
+  focus_sun: (show_corona=true) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      focusBody('sun', 3);
+      showCosmosPanel('sun');
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:'sun', corona:show_corona };
+  },
+  planet_info: (name, mode='full') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>showCosmosPanel(name), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name, mode };
+  },
+  show_orbits: (enabled=true, labels=false) => {
+    setOrbitsVisible(enabled);
+    return { ok:true, orbits:enabled };
+  },
+  reset_view: (scale='readable') => {
+    resetCosmosView(scale);
+    return { ok:true, scale };
+  },
+  align_horizontal: (scale='diameter') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>alignHorizontal(scale), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, scale };
+  },
+  // B2 — 4 nouveaux tools
+  focus_body: (name, type='planet') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      const ok = focusBody(name);
+      if(ok) showCosmosPanel(name);
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name, type };
+  },
+  compare_planets: (a, b, metric='all') => {
+    const bodyA = findBodySpec(a), bodyB = findBodySpec(b);
+    if(!bodyA || !bodyB) return { ok:false, reason:'unknown body' };
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>showComparePanel(bodyA, bodyB, metric), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, a, b, metric };
+  },
+  size_compared: (name, ref='earth') => {
+    const target = findBodySpec(name), refBody = findBodySpec(ref);
+    if(!target || !refBody) return { ok:false, reason:'unknown body' };
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>showSizeCompared(target, refBody), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name, ref };
+  },
+  planet_story: (name, durationMs=25000) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      const ok = playPlanetStory(name);
+      if(!ok){
+        // Fallback : pas de story scriptée → flyTo cinéma + panel
+        cinemaFlyTo(name, 8000);
+        showCosmosPanel(name);
+      }
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name,
+             narrated: !!PLANET_STORIES[name],
+             duration_ms: PLANET_STORIES[name] ? 27500 : 8000,
+             beats: PLANET_STORIES[name]?.length || 0,
+             available: Object.keys(PLANET_STORIES) };
+  },
+  story_stop: () => {
+    stopPlanetStory();
+    return { ok:true };
+  },
+  // En production : Friday lit chaque beat via le bridge Jarvis (event
+  // 'cosmos-story-beat'). Ce toggle active le fallback Web Speech preview
+  // pour debug standalone uniquement (qualité Hortense Microsoft, dégradée).
+  set_story_voice_preview: (enabled = false) => {
+    _storyTTSPreview = !!enabled;
+    if(!enabled && 'speechSynthesis' in window) speechSynthesis.cancel();
+    return { ok:true, preview_enabled: _storyTTSPreview,
+             note: 'preview standalone only — Friday TTS via cosmos-story-beat event in prod',
+             fallback_voice: _storyVoice
+               ? `${_storyVoice.name} (${_storyVoice.lang})` : 'no FR voice' };
+  },
+  // B3 — 9 tools temps & live
+  set_time: (iso = null, speed = null) => {
+    if(iso !== null) setSimTime(iso);
+    if(speed !== null) setTimeSpeed(speed);
+    updateTimeHud();
+    return { ok:true, simTime: getSimDate().toISOString(), speed: _timeSpeed };
+  },
+  play_time: (speed = 1.0) => {
+    setTimeSpeed(speed);
+    updateTimeHud();
+    return { ok:true, speed: _timeSpeed };
+  },
+  show_eclipse: (kind = 'solar') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>showEclipse(kind), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, kind };
+  },
+  show_transit: (body = 'mercury') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>showTransit(body), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, body };
+  },
+  iss_show: () => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      const iss = buildISS();
+      if(iss) iss.visible = true;
+      focusBody('earth', 3.5);
+      _startISSLive();  // B-Final phase 1 : fetch live api.open-notify.org
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, source:'api.open-notify.org/iss-now.json', refresh_s:5,
+             note:'fetch live + fallback procédural si CORS/erreur réseau' };
+  },
+  iss_hide: () => {
+    _stopISSLive();
+    if(issGroup) issGroup.visible = false;
+    return { ok:true };
+  },
+  // v2.2.1 — Lock-on caméra (suivi continu d'une planète en mouvement)
+  unlock: () => {
+    _lockedBodyId = null;
+    _updateLockHud();
+    return { ok:true, locked:null };
+  },
+  is_locked: () => ({ ok:true, locked: _lockedBodyId }),
+  show_comets: (active_only = true) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      // Halley + Hale-Bopp procéduraux
+      while(cometsGroup.children.length > 0) cometsGroup.remove(cometsGroup.children[0]);
+      const halley = buildComet('Halley', 0.59, 35, 0x88ffdd);
+      const haleBopp = buildComet('Hale-Bopp', 0.91, 370, 0xffaa88);
+      // Place chacune à une position visible
+      halley.position.set(45, 5, -10);
+      halley.lookAt(0,0,0); // queue pointing away from Sun
+      haleBopp.position.set(-30, -3, 25);
+      haleBopp.lookAt(0,0,0);
+      cometsGroup.add(halley);
+      cometsGroup.add(haleBopp);
+      cometsGroup.visible = true;
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, comets:['Halley','Hale-Bopp'], note:'procédural (live NeoWs B-Final)' };
+  },
+  show_asteroids: async (filter = 'belt') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    if(filter === 'neo'){
+      // B-Final phase 2 : NEO live api.nasa.gov/neo/rest/v1/feed (7 jours)
+      const data = await _fetchNeoFeed();
+      if(currentMode !== 'cosmos'){
+        await new Promise(r => setTimeout(r, 1900));
+      }
+      if(data){
+        const stats = _buildNeoMeshes(data);
+        neoGroup.visible = true;
+        asteroidBeltGroup.visible = false;
+        focusBody('earth', 7);
+        const bigKm = stats.biggest ? (stats.biggest.dia/1000).toFixed(2) : '?';
+        _setLiveDataHud(`☄ NEO LIVE · ${stats.count} corps 7j · ${stats.hazardous} potentiellement dangereux`
+          + `<br>Plus gros : ${stats.biggest?.name || '—'} (${bigKm} km)`);
+        return { ok:true, filter:'neo', count:stats.count,
+                 hazardous:stats.hazardous, biggest:stats.biggest,
+                 source:'api.nasa.gov/neo/rest/v1/feed', live:true };
+      }
+      return { ok:false, filter:'neo', reason:'fetch failed (CORS/network/quota)',
+               source:'api.nasa.gov/neo/rest/v1/feed', live:false };
+    }
+    // filter='belt' (default) : ceinture procédurale Mars-Jupiter
+    setTimeout(()=>{
+      buildAsteroidBelt();
+      asteroidBeltGroup.visible = true;
+      neoGroup.visible = false;
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, filter, count:250, source:'procedural',
+             note:'ceinture entre Mars et Jupiter — pour NEO réels passer filter="neo"' };
+  },
+  space_weather: async (days = 7) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    // B-Final phase 3 : fetch DONKI flares + CME 7 jours
+    const data = await _fetchDonki7Days();
+    if(currentMode !== 'cosmos'){
+      await new Promise(r => setTimeout(r, 1900));
+    }
+    buildSpaceWeather();
+    spaceWeatherGroup.visible = true;
+    let intensity = 1.0;
+    if(data){
+      _donkiData = data;
+      // Module l'intensité visuelle : +5% par event
+      intensity = Math.min(3.0, 1.0 + (data.flares + data.cmes) * 0.05);
+      _setSpaceWindIntensity(intensity);
+      const tag = intensity < 1.3 ? 'calme'
+                : intensity < 1.8 ? 'modéré'
+                : intensity < 2.3 ? 'actif' : 'tempête solaire';
+      _setLiveDataHud(`☀ DONKI LIVE 7j · ${data.flares} flares · ${data.cmes} CME · `
+        + `intensité visuelle ×${intensity.toFixed(2)} (${tag})`);
+    }
+    focusBody('sun', 8);
+    return { ok:true, days, source:'api.nasa.gov/DONKI',
+             live: !!data,
+             events: data ? { flares:data.flares, cmes:data.cmes } : null,
+             intensity };
+  },
+  set_perspective: (mode = 'heliocentric') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>setPerspective(mode), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, mode };
+  },
+  // B4 — 6 tools galactiques
+  galaxy_view: (active=true) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      setGalaxyVisible(active);
+      if(active){
+        // Recule caméra pour vue panoramique galactique
+        const camStart = camera.position.clone();
+        const tgtStart = controls.target.clone();
+        const camEnd = new THREE.Vector3(0, 200, 600);
+        const tgtEnd = new THREE.Vector3(0, 0, 0);
+        animate({from:{t:0}, to:{t:1}}, 2200,
+          (p)=>{
+            camera.position.lerpVectors(camStart, camEnd, p.t);
+            controls.target.lerpVectors(tgtStart, tgtEnd, p.t);
+          });
+      }
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, active };
+  },
+  constellations_show: (enabled=true, fromLocation=false) => {
+    constellationsGroup.visible = !!enabled;
+    return { ok:true, enabled, count: Object.keys(CONSTELLATIONS).length };
+  },
+  view_from_planet: (name) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>viewFromPlanet(name), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name };
+  },
+  show_distance: (p1, p2) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>showDistance(p1, p2), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, p1, p2 };
+  },
+  lagrange_points: (system='earth-sun') => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>{
+      buildLagrangePoints();
+      lagrangeGroup.visible = true;
+      // Caméra : se rapproche de la zone Earth-Sun pour voir L1-L5
+      const earthBody = cosmosBodies['earth'];
+      if(earthBody){
+        const _wp = new THREE.Vector3();
+        earthBody.getWorldPosition(_wp);
+        const camPos = _wp.clone().add(new THREE.Vector3(0, 4, 5));
+        const camStart = camera.position.clone();
+        const tgtStart = controls.target.clone();
+        animate({from:{t:0}, to:{t:1}}, 1400,
+          (p)=>{
+            camera.position.lerpVectors(camStart, camPos, p.t);
+            controls.target.lerpVectors(tgtStart, _wp, p.t);
+          });
+      }
+    }, currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, system, points:5 };
+  },
+  explain_orbit: (name) => {
+    if(currentMode !== 'cosmos') goCosmos();
+    setTimeout(()=>explainOrbit(name), currentMode === 'cosmos' ? 0 : 1900);
+    return { ok:true, target:name, duration_ms:5000 };
+  },
+  // Helpers debug
+  list_bodies: () => [
+    ...COSMOS_BODIES.map(b => ({id:b.id, name:b.name, type:b.type})),
+    ...COSMOS_MOONS.map(m => ({id:m.id, name:m.name, type:'moon', parent:m.parent}))
+  ],
+  list_constellations: () => Object.keys(CONSTELLATIONS),
+  current_mode: () => currentMode,
+  version: POC_VERSION,
+};
+console.log('[cosmos] window.cosmos.* exposed:', Object.keys(window.cosmos));
+
+// =================================================================
+// v2.6.0 — Bridge postMessage : POC ↔ Jarvis main (parent iframe)
+// =================================================================
+// Le POC fonctionne autonome (file://) ET embarqué dans Jarvis (iframe).
+// Quand embarqué :
+//   - Au boot : envoie 'cosmos-poc-ready' au parent (avec liste tools)
+//   - Pour chaque beat narratif : postMessage 'cosmos-story-beat'
+//   - Reçoit 'cosmos-cmd' du parent, exécute window.cosmos[tool](...args),
+//     répond 'cosmos-cmd-result' avec le résultat (ou erreur).
+// Le parent (Jarvis backend ou iframe wrapper) décide quoi faire des
+// events (TTS Friday avec voix Piper/ElevenLabs, log, etc.).
+const _isEmbedded = (window.parent !== window);
+console.log('[cosmos-bridge] embedded:', _isEmbedded);
+
+if(_isEmbedded){
+  // Boot ready ping
+  const sendReady = () => {
+    try {
+      window.parent.postMessage({
+        type: 'cosmos-poc-ready',
+        version: POC_VERSION,
+        tools: Object.keys(window.cosmos),
+        stories: Object.keys(PLANET_STORIES)
+      }, '*');
+    } catch(e){ /* cross-origin parent, on ne peut rien faire */ }
+  };
+  // Délai pour laisser le moteur Three.js finir l'init (5s)
+  setTimeout(sendReady, 200);
+  setTimeout(sendReady, 5000); // 2e ping après init complet
+
+  // Réception commandes parent
+  window.addEventListener('message', async (ev) => {
+    const m = ev.data;
+    if(!m || typeof m !== 'object') return;
+    if(m.type !== 'cosmos-cmd') return;
+    const { tool, args = [], cmdId } = m;
+    const reply = (payload) => {
+      try { ev.source?.postMessage(
+        { type:'cosmos-cmd-result', cmdId, ...payload }, '*'); }
+      catch(e){ /* parent gone */ }
+    };
+    if(typeof window.cosmos[tool] !== 'function'){
+      return reply({ error: `unknown tool: ${tool}`,
+                     available: Object.keys(window.cosmos) });
+    }
+    try {
+      const result = await Promise.resolve(window.cosmos[tool](...args));
+      reply({ result });
+    } catch(e){
+      reply({ error: String(e?.message || e) });
+    }
+  });
+}
+
+// --------------- PERSISTANCE BOOT v2.1.2 ---------------
+// Save toutes les secondes (cheap), restore au boot apres init Three.js prete.
+setInterval(_saveCosmosState, 1000);
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    // v2.8.0 — En embedded : on ignore le state localStorage. État frais à
+    // chaque session Friday. Les overlays seront tous activés au 1er goCosmos
+    // (cf hook dans goCosmos callback final).
+    if (_IS_EMBEDDED) {
+      console.log('[cosmos] embedded mode — localStorage ignored, will activate all overlays at first goCosmos');
+      return;
+    }
+    const _state = _loadCosmosState();
+    if(_state){
+      // Si l'etat est trop vieux (>24h) on ignore : eviter restaurer un mode
+      // exotique apres une longue absence.
+      const ageH = (Date.now() - (_state.ts || 0)) / 3600000;
+      if(ageH < 24){
+        _applyCosmosState(_state);
+      } else {
+        console.log('[cosmos] state ignored (age', ageH.toFixed(1), 'h)');
+      }
+    }
+  }, 800);
+});
+
+// v2.8.0 — Hook embedded defaults : appelé une seule fois quand goCosmos a
+// terminé sa transition (mode cosmos actif). Active tous les overlays riches
+// (asteroïdes, comètes, ISS, météo spatiale) pour l'expérience par défaut.
+// v2.8.3 — Galaxy view RESTAURÉE comme vue par défaut (feedback author final).
+// La vue galactique avec starfield Voie Lactée + panel galaxy info est plus
+// immersive que le système solaire plat à l'ouverture.
+function _applyEmbeddedDefaults(){
+  if (_embeddedDefaultsApplied) return;
+  _embeddedDefaultsApplied = true;
+  console.log('[cosmos] embedded defaults: galaxy_view + all overlays');
+  try {
+    // 1. Galaxy view en premier (fond starfield Voie lactée + panel info galaxie)
+    setTimeout(() => { try { window.cosmos.galaxy_view(true); } catch(e){ console.warn('galaxy fail', e); } }, 100);
+    // 2. Overlays activés ensuite. Délais étalés pour éviter rafale réseau
+    //    simultanée (NeoWs, wheretheiss, DONKI) — chaque API fetch ~1-3s.
+    setTimeout(() => { try { window.cosmos.show_asteroids('belt'); } catch(e){ console.warn('asteroids fail', e); } }, 300);
+    setTimeout(() => { try { window.cosmos.show_comets(true);     } catch(e){ console.warn('comets fail', e); } }, 500);
+    setTimeout(() => { try { window.cosmos.iss_show();             } catch(e){ console.warn('iss fail', e); } }, 700);
+    setTimeout(() => { try { window.cosmos.space_weather(7);       } catch(e){ console.warn('weather fail', e); } }, 900);
+  } catch(e) {
+    console.warn('[cosmos] _applyEmbeddedDefaults error', e);
+  }
+}
+
+// --------------- COSMOS TOOLBAR ---------------
+document.getElementById('cb-reset').addEventListener('click', ()=>resetCosmosView());
+document.getElementById('cb-orbits').addEventListener('click', ()=>setOrbitsVisible(!orbitsVisible));
+document.getElementById('cb-align').addEventListener('click', ()=>{
+  if(alignMode){ resetCosmosView(); }
+  else { alignHorizontal('diameter'); }
+});
+document.getElementById('cb-sun').addEventListener('click', ()=>window.cosmos.focus_sun(true));
+
+// Click planète = focus + open panel
+const raycaster = new THREE.Raycaster();
+const mouseNDC = new THREE.Vector2();
+renderer.domElement.addEventListener('click', (ev) => {
+  if(currentMode !== 'cosmos') return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouseNDC.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+  mouseNDC.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouseNDC, camera);
+  const meshes = [];
+  Object.keys(cosmosBodies).forEach(id => {
+    const grp = cosmosBodies[id];
+    grp.traverse(o => { if(o.isMesh && o.userData?.atmoLayer === undefined) meshes.push(o); });
+  });
+  // B2 — inclure aussi les lunes (cliquables individuellement)
+  Object.keys(cosmosMoons).forEach(id => {
+    const grp = cosmosMoons[id];
+    grp.traverse(o => { if(o.isMesh && o.userData?.atmoLayer === undefined) meshes.push(o); });
+  });
+  const hits = raycaster.intersectObjects(meshes, false);
+  if(hits.length){
+    let parent = hits[0].object;
+    while(parent && !parent.userData.bodyId) parent = parent.parent;
+    if(parent && parent.userData.bodyId){
+      window.cosmos.focus_planet(parent.userData.bodyId);
+    }
+  }
+});
+
+// =================================================================
+// B3 — TIME SIMULATOR : _simTime (offset epoch sec) + _timeSpeed
+// Permet à set_time / play_time d'accélérer le déroulement orbital
+// _simTime est en secondes Unix simulées. _timeSpeed est un multiplicateur
+// (1 = temps réel, 100 = jour/sec, 86400 = an/sec, etc.)
+// =================================================================
+let _simTime = Date.now() / 1000;
+let _timeSpeed = 1.0;
+let _lastRealT = performance.now() * 0.001;
+
+function getSimDate(){ return new Date(_simTime * 1000); }
+function setSimTime(date){
+  if(date instanceof Date) _simTime = date.getTime() / 1000;
+  else if(typeof date === 'string') _simTime = new Date(date).getTime() / 1000;
+  else if(typeof date === 'number') _simTime = date;
+}
+function setTimeSpeed(speed){ _timeSpeed = Number(speed) || 1.0; }
+
+// HUD time badge
+const timeHud = document.createElement('div');
+timeHud.id = 'time-hud';
+timeHud.style.cssText = 'position:fixed;left:18px;top:36px;color:#7ad1ff;font-family:Consolas,monospace;font-size:10px;letter-spacing:.08em;z-index:5;text-shadow:0 0 6px rgba(0,150,255,.4)';
+document.body.appendChild(timeHud);
+function updateTimeHud(){
+  const d = getSimDate();
+  const speedTag = _timeSpeed === 1 ? '×1' : '×' + _timeSpeed.toString();
+  timeHud.innerHTML = '⏱ ' + d.toISOString().slice(0,16).replace('T',' ') + ' UTC · ' + speedTag;
+}
+setInterval(updateTimeHud, 250);
+updateTimeHud();
+
+// --------------- RENDER LOOP ---------------
+const fpsHud = document.getElementById('hud-fps');
+let frame=0, t0=performance.now(), lastFps=0;
+
+function render(){
+  const realT = performance.now()*0.001;
+  // Avance le temps simulé selon le speed multiplier
+  _simTime += (realT - _lastRealT) * _timeSpeed;
+  _lastRealT = realT;
+  // simT exprimé en SECONDES SIMULÉES (référentiel commun pour rotations/orbits)
+  const t = realT;
+  const simT = _simTime - (Date.now() / 1000) + realT; // delta vs current real time + realT
+  haloMat.uniforms.uTime.value = t;
+  starMat.uniforms.uTime.value = t;
+
+  // Earth mode : sun direction depuis sunLight
+  const sunDirEarth = sunLight.position.clone().normalize();
+  syncAtmoSun(earthGroup, sunDirEarth);
+
+  // Cosmos mode : each planet's atmo sees Sun at scene origin
+  // (chaque planète recalcule sa direction soleil depuis sa position monde)
+  const _tmpWorldPos = new THREE.Vector3();
+  if(cosmosGroup.visible){
+    Object.entries(cosmosBodies).forEach(([id, grp]) => {
+      if(id === 'sun') return;
+      grp.getWorldPosition(_tmpWorldPos);
+      const sunDir = _tmpWorldPos.clone().multiplyScalar(-1).normalize();
+      syncAtmoSun(grp, sunDir);
+    });
+    // Lunes : atmosphère sun direction depuis position monde (Mars + offset Phobos par ex.)
+    Object.entries(cosmosMoons).forEach(([id, moon]) => {
+      moon.getWorldPosition(_tmpWorldPos);
+      const sunDir = _tmpWorldPos.clone().multiplyScalar(-1).normalize();
+      syncAtmoSun(moon, sunDir);
+    });
+    // Animation orbitale (sauf si aligné horizontalement) — modulée par _timeSpeed
+    if(!alignMode){
+      ['mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'].forEach(id => {
+        const grp = cosmosBodies[id];
+        if(!grp) return;
+        grp.userData.orbitAngle += grp.userData.orbitSpeed * 0.01 * _timeSpeed;
+        const a = grp.userData.orbitAngle;
+        const d = grp.userData.orbitDist;
+        grp.position.set(Math.cos(a)*d, 0, Math.sin(a)*d);
+      });
+      // Lunes : orbitent autour de leur parent (en local space du parentGroup)
+      Object.entries(cosmosMoons).forEach(([id, moon]) => {
+        moon.userData.orbitAngle += moon.userData.orbitSpeed * 0.02 * _timeSpeed;
+        const a = moon.userData.orbitAngle;
+        const d = moon.userData.orbitLocal;
+        moon.position.set(Math.cos(a)*d, 0, Math.sin(a)*d);
+      });
+    }
+    // Rotation propre — vitesses différenciées (proportionnel à 1/rotation_hours,
+    // accéléré x60 pour POC visuel) + Vénus rétrograde (signe).
+    // Planètes via userData.mesh ; Soleil via userData.core (créé par createSun).
+    const rotateBody = (grp, id) => {
+      const rotH = grp.userData?.body?.rotation_hours ?? null;
+      let speed;
+      if(id === 'sun'){
+        speed = 0.025;
+      } else if(rotH !== null){
+        speed = Math.sign(rotH) * (60.0 / Math.max(Math.abs(rotH), 12)) * 0.4;
+      } else {
+        speed = 0.05;
+      }
+      const target = id === 'sun' ? grp.userData.core : grp.userData.mesh;
+      // B3 : utilise simT pour que set_time / play_time accélèrent aussi la rotation propre
+      if(target) target.rotation.y = simT * speed;
+    };
+    Object.entries(cosmosBodies).forEach(([id, grp]) => rotateBody(grp, id));
+    Object.entries(cosmosMoons).forEach(([id, grp]) => rotateBody(grp, id));
+
+    // B3 — ISS orbit (locale Earth) — skip si mode live actif (position fix par fetch)
+    if(issGroup && issGroup.visible && !_issIsLive){
+      issGroup.userData.orbitAngle += 0.05 * _timeSpeed;
+      const a = issGroup.userData.orbitAngle;
+      const r = issGroup.userData.orbitR;
+      issGroup.userData.mesh.position.set(Math.cos(a)*r, 0, Math.sin(a)*r);
+    }
+    // v2.2.1 — Lock-on caméra : maintient le target sur le corps verrouillé,
+    // suivant son mouvement orbital frame par frame. La caméra garde sa
+    // position relative (offset) → user peut toujours orbiter avec la souris.
+    if(_lockedBodyId && currentMode === 'cosmos'){
+      const lockedBody = cosmosBodies[_lockedBodyId] || cosmosMoons[_lockedBodyId];
+      if(lockedBody){
+        const _lp = new THREE.Vector3();
+        lockedBody.getWorldPosition(_lp);
+        const offset = camera.position.clone().sub(controls.target);
+        controls.target.copy(_lp);
+        camera.position.copy(_lp.clone().add(offset));
+      }
+    }
+    // B-Final phase 2 — NEO réels : spin lent + drift léger autour Earth
+    if(neoGroup.visible){
+      neoGroup.children.forEach(m => {
+        m.rotateOnAxis(m.userData.spin, m.userData.spinSpeed * 0.005 * _timeSpeed);
+      });
+    }
+    // B3 — Asteroïdes orbits + spin
+    if(asteroidBeltGroup.visible){
+      asteroidBeltGroup.children.forEach(ast => {
+        ast.userData.angle += ast.userData.speed * 0.01 * _timeSpeed;
+        const r = ast.userData.r;
+        const a = ast.userData.angle;
+        ast.position.set(Math.cos(a)*r, ast.position.y, Math.sin(a)*r);
+        ast.rotateOnAxis(ast.userData.spin, ast.userData.spinSpeed * 0.01);
+      });
+    }
+    // B3 — Solar wind particles : drift radial cyclique
+    if(spaceWeatherGroup.visible && spaceWeatherGroup.userData.particles){
+      const points = spaceWeatherGroup.userData.particles;
+      const pos = points.geometry.attributes.position.array;
+      const vel = points.userData.vel;
+      for(let i=0; i<vel.length; i++){
+        const dx = pos[i*3], dy = pos[i*3+1], dz = pos[i*3+2];
+        const len = Math.sqrt(dx*dx + dy*dy + dz*dz);
+        const nx = dx/len, ny = dy/len, nz = dz/len;
+        let r = len + 0.15 * _timeSpeed;
+        if(r > 80){ r = 5 + Math.random() * 5; } // cycle
+        pos[i*3]   = nx * r;
+        pos[i*3+1] = ny * r;
+        pos[i*3+2] = nz * r;
+      }
+      points.geometry.attributes.position.needsUpdate = true;
+    }
+    // Sun core pulse (texture + brightness modulation)
+    if(cosmosBodies.sun?.userData?.coreMat){
+      cosmosBodies.sun.userData.coreMat.uniforms.uTime.value = t;
+    }
+  }
+
+  if(holoGroup.visible){ holoGroup.rotation.y = t * 0.06; }
+  if(earthGroup.visible){
+    earth.rotation.y = t * 0.04;
+  }
+  // Stars rotation TRÈS lente dans tous modes où elles sont visibles —
+  // donne une "vie" combinée au scintillement (sinon ciel figé).
+  if(stars.visible){
+    stars.rotation.y = t * 0.004;
+  }
+
+  controls.update();
+
+  scene.traverse(darkenNonBloom);
+  bloomComposer.render();
+  scene.traverse(restoreMat);
+  finalComposer.render();
+
+  frame++;
+  const now = performance.now();
+  if(now - t0 >= 500){
+    lastFps = (frame*1000/(now-t0)).toFixed(0);
+    fpsHud.innerHTML = 'FPS ' + lastFps + '<br/>DRAW ' + renderer.info.render.calls;
+    frame=0; t0=now;
+  }
+
+  requestAnimationFrame(render);
+}
+
+// --------------- BOOT ---------------
+let texLoaded = 0;
+const texCount = 2; // earth + earthSpec — autres textures async sans bloquer
+function texDone(){
+  texLoaded++;
+  if(texLoaded >= texCount){
+    document.getElementById('loading').classList.add('hidden');
+    requestAnimationFrame(render);
+  }
+}
+if(earthTex) earthTex.addEventListener?.('load', texDone) || (earthTex.image && texDone());
+if(earthSpecTex) earthSpecTex.addEventListener?.('load', texDone) || (earthSpecTex.image && texDone());
+// Fallback : démarre quoi qu'il arrive après 3s
+setTimeout(()=>{
+  if(texLoaded < texCount){
+    document.getElementById('loading').classList.add('hidden');
+    requestAnimationFrame(render);
+    texLoaded = 99;
+  }
+}, 3000);
+
+// --------------- RESIZE ---------------
+window.addEventListener('resize', ()=>{
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w/h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  bloomComposer.setSize(w, h);
+  finalComposer.setSize(w, h);
+});
+
+// --------------- KEYBOARD SHORTCUTS ---------------
+// v0.8.16 — Relay Space vers parent (cf rapport author 17/05 : iframe cosmos capturait
+// la barre espace en focus → parent ne déclenchait plus le mic).
+function __relayKeyToParent(type) {
+  try { window.parent.__forwardSpaceFromIframe?.(type); }
+  catch (_) {
+    try { window.parent.postMessage({ type: 'fwd-key-space', action: type }, '*'); } catch (_) {}
+  }
+}
+window.addEventListener('keydown', e=>{
+  // Relay Space en priorité (mic) avant les raccourcis cosmos
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    __relayKeyToParent('down');
+    return;
+  }
+  if(e.key === 'e' || e.key === 'E') goEarth();
+  if(e.key === 'h' || e.key === 'H') goHolo();
+  if(e.key === 'c' || e.key === 'C') goCosmos();
+  if(e.key === 'r' || e.key === 'R') { if(currentMode==='cosmos') resetCosmosView(); }
+  if(e.key === 'o' || e.key === 'O') { if(currentMode==='cosmos') setOrbitsVisible(!orbitsVisible); }
+  if(e.key === 'a' || e.key === 'A') { if(currentMode==='cosmos'){ alignMode ? resetCosmosView() : alignHorizontal('diameter'); } }
+  // Numéros 1-5 pour focus rapide planètes
+  const map = { '1':'sun', '2':'mercury', '3':'venus', '4':'earth', '5':'mars' };
+  if(map[e.key]) window.cosmos.focus_planet(map[e.key]);
+});
+window.addEventListener('keyup', e=>{
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    __relayKeyToParent('up');
+  }
+});
+
+console.log('[Cosmos POC v1.0] Boot done. Press H/E/C (modes) · 1-5 (focus) · O (orbits) · A (align) · R (reset).');
+</script>
+
+</body>
+</html>

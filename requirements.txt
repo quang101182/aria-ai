@@ -1,0 +1,16 @@
+# Aria — Python runtime dependencies
+# Install with: pip install -r requirements.txt
+#
+# Tested with Python 3.11+.
+
+# --- Core ---
+piper-tts>=1.2.0        # Local TTS engine (spawned as subprocess by serve.py)
+faster-whisper>=1.0.0   # Local STT (speech-to-text)
+Pillow>=10.0.0          # Image processing (favicon, screenshots)
+
+# --- Implicit (pulled by faster-whisper / piper-tts, listed for clarity) ---
+numpy>=1.24
+onnxruntime>=1.16
+
+# --- Optional: tests / dev ---
+# playwright>=1.40      # End-to-end browser tests (install via `pip install playwright && playwright install chromium`)

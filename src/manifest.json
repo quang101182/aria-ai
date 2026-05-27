@@ -1,0 +1,36 @@
+{
+  "name": "ProjetEduc — Assistant éducatif",
+  "short_name": "ProjetEduc",
+  "description": "Assistant éducatif vocal local-first pour enfants 3-17 ans. Avatar 3D parlant, multi-matières, mémoire conversationnelle, adaptation âge.",
+  "start_url": "/src/index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0a14",
+  "theme_color": "#7adfff",
+  "lang": "fr",
+  "scope": "/",
+  "categories": ["education", "kids"],
+  "icons": [
+    {
+      "src": "/src/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/src/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "Mode kid",
+      "short_name": "Enfant",
+      "description": "Ouvre l'app en mode enfant directement",
+      "url": "/src/index.html?mode=kid"
+    }
+  ]
+}
