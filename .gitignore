@@ -106,3 +106,10 @@ tmp/
 
 # --- Audit backup (this folder is in parent, but defensive) ---
 projeteduc.audit-bak-*/
+
+# --- Personal launchers (Quang's desktop shortcuts, never publish) ---
+scripts/launch-projeteduc*.ps1
+scripts/launch-projeteduc*.vbs
+scripts/install-shortcut*.ps1
+scripts/reset-cloud-storage.ps1
+scripts/auto_repair_*.py
